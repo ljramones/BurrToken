@@ -107,13 +107,24 @@ final class PackedEncoder {
 
     static boolean vectorModule() { return ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent(); }
 
-    /** Forget every piece and wipe the buffers that held text or IDs. */
+    /**
+     * Forget every piece. Zero the buffers that held text or IDs, then let them go. Buffers already replaced by larger
+     * ones, and copies a moving garbage collector made, are not zeroed: this limits what stays in memory, no more.
+     */
     void clear() {
         Arrays.fill(recent, 0);
         if (longKeys != null) {
+            for (byte[] key : longKeys) if (key != null) Arrays.fill(key, (byte) 0);
+            for (int[] ids : longIds) if (ids != null) Arrays.fill(ids, 0);
             Arrays.fill(longKeys, null);
             Arrays.fill(longIds, null);
         }
+        // A call that failed inside may have left any of them unset.
+        if (input != null) Arrays.fill(input, (byte) 0);
+        for (int[] buffer : new int[][] {output, chain, previous, next, parts, order, pool, slots}) {
+            if (buffer != null) Arrays.fill(buffer, 0);
+        }
+        for (long[] buffer : new long[][] {planes, waiting, spans, gaps, heap, places}) if (buffer != null) Arrays.fill(buffer, 0);
         planes = new long[0];
         input = new byte[0];
         output = new int[0];

@@ -220,9 +220,12 @@ public final class Tokenizer {
      * Encode {@code length} bytes of UTF-8 text starting at {@code offset}. The IDs are exactly those {@link #encode}
      * returns for the same text decoded as a String, under every option. Malformed UTF-8 (RFC 3629) is refused with
      * {@link TokenizerFailure.Code#MALFORMED_INPUT} and the index of the first bad byte, counted from {@code offset} in
-     * {@link TokenizerFailure.Unit#UTF8_INDEX}; it is never replaced. The caller keeps the array, which is neither
-     * changed nor kept. Any other failure reports its place in the same unit. Families that do not use the packed
-     * encoder decode the bytes strictly and take the String path.
+     * {@link TokenizerFailure.Unit#UTF8_INDEX}; it is never replaced. Any other failure reports its place in the same
+     * unit. The caller's array is neither changed nor referenced after the call. Each call has its own scratch space,
+     * which is dropped, not zeroed, when it returns: use a {@link TokenEncoder} and {@link TokenEncoder#clear} to zero it.
+     *
+     * <p>Only {@code llama-bpe} encodes the bytes directly. The other families decode them strictly to a String first,
+     * then encode it as {@link #encode} does, with the same IDs and refusals.
      *
      * @throws IndexOutOfBoundsException if {@code offset} and {@code length} do not lie within {@code input}
      * @since 1.1.0

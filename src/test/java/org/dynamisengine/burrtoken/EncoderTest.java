@@ -277,7 +277,7 @@ class EncoderTest {
 
     /** Encode the bytes from inside a larger array of invalid bytes, and check that the caller's array is unchanged. */
     private static int[] encodeInside(Utf8Encoding encoding, byte[] bytes, int before, EncodeOptions options) {
-        byte[] input = new byte[before + bytes.length + 3];
+        byte[] input = new byte[before + bytes.length + (before + bytes.length) % 4];
         Arrays.fill(input, (byte) 0xff);
         System.arraycopy(bytes, 0, input, before, bytes.length);
         byte[] copy = input.clone();
@@ -343,7 +343,7 @@ class EncoderTest {
 
     /** Pieces of text and of broken UTF-8: bad leads, overlong forms, surrogates, too high, cut short. */
     private static final byte[][] VALID = {utf8("a"), utf8(" the"), utf8("x".repeat(37)), utf8("é"), utf8("中"), utf8("🚀"),
-        utf8("<|eot_id|>"), utf8("<|eot_id"), utf8("\n\n")};
+        utf8("<|eot_id|>"), utf8("<|eot_id"), utf8("\n\n"), utf8("a\u0000b")};
     private static final byte[][] BROKEN = hex("80", "bf", "c0af", "c1bf", "c2", "df", "e09fbf", "e0a0", "eda080", "ed9fbf",
         "efbf", "f08fbfbf", "f09080", "f4908080", "f48fbfbf", "f5", "ff", "e4b8");
 
@@ -395,6 +395,84 @@ class EncoderTest {
             assertArrayEquals(new int[] {BOS}, encoding.encode(text, 2, 0, CONTROLS));
             assertArrayEquals(tokenizer.encodeReference("ell", PLAIN), encoding.encode(text, 1, 3, PLAIN));
         }
+    }
+
+    /** The review's fixture: a slice of a larger array, cut inside a character, then whole. */
+    @Test void aSliceIsReadOnlyWithinItsBounds() {
+        byte[] backing = HexFormat.of().parseHex("aabbc3a9f09f9880e282ac");
+        for (Utf8Encoding encoding : utf8Encodings()) {
+            var failure = failure(() -> encoding.encode(backing, 2, 8, CONTROLS));
+            assertEquals(TokenizerFailure.Code.MALFORMED_INPUT, failure.code());
+            assertEquals(TokenizerFailure.Unit.UTF8_INDEX, failure.unit());
+            assertEquals(6, failure.position(), "the € is cut short at the slice's sixth byte");
+            assertArrayEquals(tokenizer.encodeReference("é😀€", CONTROLS), encoding.encode(backing, 2, 9, CONTROLS));
+        }
+    }
+
+    /** A control token cut by either edge of the slice is ordinary text. */
+    @Test void controlsCutBySliceEdgesAreText() {
+        byte[] backing = utf8("ab<|eot_id|>cd<|eot_id|>");
+        for (Utf8Encoding encoding : utf8Encodings()) {
+            for (int from = 0; from <= backing.length; from++) {
+                for (int to = from; to <= backing.length; to++) {
+                    String text = new String(backing, from, to - from, StandardCharsets.UTF_8);
+                    for (var options : new EncodeOptions[] {CONTROLS, PLAIN}) {
+                        assertArrayEquals(tokenizer.encodeReference(text, options), encoding.encode(backing, from, to - from, options), text);
+                    }
+                }
+            }
+        }
+    }
+
+    /** After a refused slice, a kept encoder gives what a fresh one gives, and earlier results stay as they were. */
+    @Test void utf8FailureLeavesEncodersUsable() {
+        byte[] good = utf8("the quick brown fox <|eot_id|> jumps é中🚀 ".repeat(50));
+        byte[] bad = utf8("the quick brown fox ".repeat(200) + "<|eot_id|>sesame x");
+        bad[bad.length - 1] = (byte) 0xc3;
+        byte[] after = utf8("after the failure, ordinary text 1234 ");
+        for (var kept : List.of(tokenizer.newEncoder(), tokenizer.newEncoder(tokenizer.newWordTable(8)))) {
+            int[] first = kept.encodeUtf8(good, 0, good.length, CONTROLS), copy = first.clone();
+            assertEquals(bad.length - 1, failure(() -> kept.encodeUtf8(bad, 0, bad.length, CONTROLS)).position());
+            assertArrayEquals(tokenizer.newEncoder().encodeUtf8(after, 0, after.length, CONTROLS), kept.encodeUtf8(after, 0, after.length, CONTROLS));
+            assertArrayEquals(tokenizer.newEncoder().encodeUtf8(good, 0, good.length, CONTROLS), kept.encodeUtf8(good, 0, good.length, CONTROLS));
+            assertArrayEquals(copy, first, "an earlier result is the caller's");
+        }
+    }
+
+    /** clear() zeroes what a refused slice left behind, including the arrays it then lets go. */
+    @Test void clearZeroesWhatAFailureLeft() throws Exception {
+        var encoder = packed(PackedEncoder.vectorModule(), PackedEncoder.MOST_RECENT_BITS, tokenizer.newWordTable(1));
+        byte[] bad = utf8("sesame opensesameopensesame ".repeat(100) + "<|eot_id|>sesame x");
+        bad[bad.length - 1] = (byte) 0xc3;
+        failure(() -> tokenizer.encodeUtf8(encoder, bad, 0, bad.length, CONTROLS));
+        var held = buffers(encoder);
+        assertTrue(held.stream().anyMatch(EncoderTest::nonzero));
+        encoder.clear();
+        assertFalse(holdsText(encoder));
+        assertFalse(held.stream().anyMatch(EncoderTest::nonzero), "the arrays let go were zeroed first");
+    }
+
+    /** Every array the encoder refers to, with the keys and IDs of long words. */
+    private static List<Object> buffers(PackedEncoder encoder) throws Exception {
+        var all = new ArrayList<Object>();
+        for (var field : PackedEncoder.class.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+            field.setAccessible(true);
+            Object value = field.get(encoder);
+            if (value instanceof Object[] nested) {
+                for (Object x : nested) if (x != null) all.add(x);
+            } else if (value != null && value.getClass().isArray()) all.add(value);
+        }
+        return all;
+    }
+
+    private static boolean nonzero(Object array) {
+        return switch (array) {
+            case long[] a -> Arrays.stream(a).anyMatch(x -> x != 0);
+            case int[] a -> Arrays.stream(a).anyMatch(x -> x != 0);
+            case byte[] a -> !Arrays.equals(a, new byte[a.length]);
+            default -> false;
+        };
     }
 
     @Test void manyControlsStayFastAsUtf8() {

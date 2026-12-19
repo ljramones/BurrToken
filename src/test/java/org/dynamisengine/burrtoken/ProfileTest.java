@@ -145,6 +145,30 @@ class ProfileTest {
         assertEquals(5, failure.position(), "after two bytes of é and three of 中");
         var skip = new EncodeOptions(false, false, true);
         assertArrayEquals(missing.encode(text, skip), missing.encodeUtf8(bytes, 0, bytes.length, skip));
+
+        // The review's mapping: after é😀 the String path counts 3 and the byte path 6, also after a control token.
+        String[] texts = {"é😀\u0004", "é😀<|endoftext|>中\u0004"};
+        long[] utf16 = {3, 17}, utf8 = {6, 22};
+        for (int i = 0; i < texts.length; i++) {
+            String t = texts[i];
+            byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var parse = new EncodeOptions(false, true);
+            var fromString = assertInstanceOf(TokenizerFailure.class, assertThrows(IllegalArgumentException.class, () -> missing.encode(t, parse)));
+            var fromBytes = assertInstanceOf(TokenizerFailure.class,
+                    assertThrows(IllegalArgumentException.class, () -> missing.encodeUtf8(b, 0, b.length, parse)));
+            assertEquals(TokenizerFailure.Unit.UTF16_INDEX, fromString.unit());
+            assertEquals(utf16[i], fromString.position(), t);
+            assertEquals(TokenizerFailure.Unit.UTF8_INDEX, fromBytes.unit());
+            assertEquals(utf8[i], fromBytes.position(), t);
+        }
+
+        // After a refusal, a kept encoder gives what a fresh one gives, and an earlier result is untouched.
+        var kept = missing.newEncoder();
+        byte[] good = " the 1234 é中🚀".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int[] first = kept.encodeUtf8(good, 0, good.length, plain), copy = first.clone();
+        assertThrows(IllegalArgumentException.class, () -> kept.encodeUtf8(bytes, 0, bytes.length, plain));
+        assertArrayEquals(missing.newEncoder().encodeUtf8(good, 0, good.length, plain), kept.encodeUtf8(good, 0, good.length, plain));
+        assertArrayEquals(copy, first);
     }
 
     @Test void missingBytesAreRefusedUnlessSkipped() {

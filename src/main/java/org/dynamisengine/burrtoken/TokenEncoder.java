@@ -28,7 +28,8 @@ public final class TokenEncoder {
 
     /**
      * Encode {@code length} bytes of UTF-8 text from {@code offset}, as {@link Tokenizer#encodeUtf8} does, remembering
-     * words as {@link #encode} does. The caller owns the result.
+     * words as {@link #encode} does. The caller owns the result. The caller's array is neither changed nor referenced
+     * after the call, but this encoder keeps a copy of the text, even of a call that failed, until {@link #clear}.
      *
      * @since 1.1.0
      */
@@ -36,6 +37,9 @@ public final class TokenEncoder {
         return tokenizer.encodeUtf8(encoder, input, offset, length, options);
     }
 
-    /** Forget this encoder's words and wipe its buffers. A shared {@link WordTable} keeps its own. */
+    /**
+     * Forget this encoder's words and zero its buffers. A shared {@link WordTable} keeps its own. Buffers the encoder
+     * outgrew earlier, and copies made by the garbage collector, are not zeroed, so this is not a secure erase.
+     */
     public void clear() { if (encoder != null) encoder.clear(); }
 }
