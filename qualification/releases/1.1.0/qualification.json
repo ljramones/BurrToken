@@ -1,0 +1,55 @@
+{
+  "environment": {
+    "java": "openjdk 25.0.4 2026-07-21 LTS",
+    "python": "3.15.3",
+    "machine": "arm64"
+  },
+  "stream_comparisons": "every oracle row in both display modes; single-ID and seeded chunkings; all splits up to 16 IDs",
+  "source_commit": "97ad88060f52a8bc8aa372f02814240481c89837",
+  "version": "1.1.0",
+  "native_comparison": "fresh",
+  "portable_replay": "passed",
+  "suite_sha256": "4114b1fd61af7599e47aeab66417a9fab3b5ceb456d05825276e941b24cfd443",
+  "negative_controls": {
+    "swapped_ids_index": 1,
+    "wrong_bos_index": 0,
+    "swapped_control_index": 0,
+    "altered_native_piece_byte": 0,
+    "altered_character_range": "mix-39/bos=0/special=0 first differing ID at 139",
+    "incompatible_definition": "IDENTITY_MISMATCH"
+  },
+  "failures": 0,
+  "required_cases_skipped": 0,
+  "stream_comparison_count": 37754,
+  "engine_revision": "ae37c7cc4b3620c92195bcd4c35e4eb3373221f5",
+  "model_sha256": "667b0c1932bc6ffc593ed1d03f895bf2dc8dc6df21db3042284a6f4416b06a29",
+  "prepared_options": {
+    "add_bos": [
+      false,
+      true
+    ],
+    "parse_special": [
+      false,
+      true
+    ],
+    "render_special": [
+      false,
+      true
+    ]
+  },
+  "definition_id": "burr.llama31-bpe.v1:18dce9a168352b6fb4fbcd86a0a0355b68b3488f16db6a889e3c70370594d3e3",
+  "jar_sha256": "faa195cc845f508961c0aeaf57d2b5209e4f1fda65dc4ae8ebce2818f0825692",
+  "oracle_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "oracle_rows_sha256": "31999faaa9ec3335ccf08dc7a710fd5a95282ecd9b81e182dbbf471eb315bde9",
+  "encode_comparisons": 2660,
+  "decode_comparisons": 5320,
+  "pieces_per_mode": 128256,
+  "ledger_lengths": [
+    4224,
+    32896
+  ],
+  "maven_install": "empty local repository, file-only build dependency mirror",
+  "consumer_smoke": "passed",
+  "bundle_sha256": "7fb8d8a9aae92e5960237472b07566cd8119bfa285baf3994e5ad27737bf1f5b",
+  "historical_capture_hashes_verified": 28
+}
