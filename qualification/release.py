@@ -84,8 +84,8 @@ def qualify(args):
                     T0["check"](hashlib.sha256(data).hexdigest(), sums[name], "installed " + name)
                 (installed / name).write_bytes(data)
         for name in (jar, suite):
-            with zipfile.ZipFile(installed / name) as artifact:
-                lines = artifact.read("META-INF/MANIFEST.MF").decode().splitlines()
+            with zipfile.ZipFile(installed / name) as packaged:
+                lines = packaged.read("META-INF/MANIFEST.MF").decode().splitlines()
             if "Burr-Source-Revision: " + revision not in lines or "Implementation-Version: " + version not in lines:
                 raise ValueError("Incorrect packaged source or version: " + name)
         verify_maven_consumer(work, installed, artifact, version, args.maven_cache)
