@@ -39,7 +39,7 @@ The order of dependencies is unchanged:
 | Burr 0.1.0 (`org.dynamisengine:burr`) | The qualified Llama 3.1 release | Published as GitHub release v0.1.0 (tag on `dd58e78`). A fresh download was byte-identical to the qualified staging | EI 0.4.0 pins it, from Phase 4 until Phase 5 |
 | BurrToken 0.2.0 (`org.dynamisengine:burrtoken`) | The packed encoder and the Vector API path. Llama 3.1 and 3.2 only | Published as GitHub release v0.2.0 (tag on `109b7cc`). Download verified. EI's full qualification was not run | No consumer has adopted it yet |
 | BurrToken 1.0.0 | Profiles: SmolLM2, GPT-2, Qwen3, gpt-oss. Package renamed to `org.dynamisengine.burrtoken` | Released 19 December as GitHub release v1.0.0 | Planned for EI Phase 5 and NNJava T4 |
-| BurrToken 1.1.0 | `encodeUtf8`: encoding directly from UTF-8 bytes | Prototype benchmarked 19 December | NNJava corpora, native bindings |
+| BurrToken 1.1.0 | `encodeUtf8`: encoding directly from UTF-8 bytes | On `feature/1.1.0`: ported, tested and matched with llama.cpp in all six families on 19 December; awaiting review | NNJava corpora, native bindings |
 | BurrToken 1.x | Qwen3 on the fast path, larger vocabularies; then SentencePiece (Gemma 3, Mistral) | Planned | EI Phase 6, then 10 |
 
 **EI's plan, agreed with Larry on 17 December 2026:**

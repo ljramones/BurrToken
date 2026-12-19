@@ -9,7 +9,7 @@ public interface TokenizerFailure {
         UNREPRESENTABLE_INPUT
     }
 
-    enum Unit { NONE, UTF16_INDEX, TOKEN_INDEX, MERGE_RANK }
+    enum Unit { NONE, UTF16_INDEX, TOKEN_INDEX, MERGE_RANK, UTF8_INDEX }
 
     Code code();
 

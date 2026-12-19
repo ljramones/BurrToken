@@ -26,6 +26,16 @@ public final class TokenEncoder {
     /** Encode as {@link Tokenizer#encode} does. The caller owns the result. */
     public int[] encode(String text, EncodeOptions options) { return tokenizer.encode(encoder, text, options); }
 
+    /**
+     * Encode {@code length} bytes of UTF-8 text from {@code offset}, as {@link Tokenizer#encodeUtf8} does, remembering
+     * words as {@link #encode} does. The caller owns the result.
+     *
+     * @since 1.1.0
+     */
+    public int[] encodeUtf8(byte[] input, int offset, int length, EncodeOptions options) {
+        return tokenizer.encodeUtf8(encoder, input, offset, length, options);
+    }
+
     /** Forget this encoder's words and wipe its buffers. A shared {@link WordTable} keeps its own. */
     public void clear() { if (encoder != null) encoder.clear(); }
 }

@@ -32,7 +32,8 @@ public final class ProfileCheck {
         var tokenizer = Tokenizer.prepare(new TokenizerDefinition("gpt2", "llama-bpe", Map.of(), tokens, types, merges, bos, eos));
         System.out.println("llama 3.1 identity " + tokenizer.definitionId() + " path " + tokenizer.encoderPath());
         var general = new GeneralEncoder(Profile.LLAMA3, tokens, types, merges, eos);
-        long ids = 0, t0 = System.nanoTime(); int differ = 0, reference = 0;
+        long ids = 0, t0 = System.nanoTime(); int differ = 0, reference = 0, utf8 = 0;
+        var encoder = tokenizer.newEncoder();
         for (int parse = 0; parse < 2; parse++) {
             var options = new EncodeOptions(parse == 1, parse == 1);
             for (String text : texts) {
@@ -40,9 +41,12 @@ public final class ProfileCheck {
                 ids += want.length;
                 if (!Arrays.equals(want, general.encode(text, bos, options))) differ++;
                 if (!Arrays.equals(want, tokenizer.encodeReference(text, options))) reference++;
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                if (!Arrays.equals(want, tokenizer.encodeUtf8(bytes, 0, bytes.length, options))
+                        || !Arrays.equals(want, encoder.encodeUtf8(bytes, 0, bytes.length, options))) utf8++;
             }
         }
-        System.out.printf("llama 3.1 texts=%d ids=%d general-path differs=%d reference differs=%d (%d ms)%n", texts.size() * 2, ids, differ, reference, (System.nanoTime() - t0) / 1_000_000);
+        System.out.printf("llama 3.1 texts=%d ids=%d general-path differs=%d reference differs=%d utf8 differs=%d (%d ms)%n", texts.size() * 2, ids, differ, reference, utf8, (System.nanoTime() - t0) / 1_000_000);
     }
 
     static void decode(Path file, String idFile, String dec0, String dec1) throws Exception {
@@ -182,7 +186,7 @@ public final class ProfileCheck {
         int bos = ((Long) kv.get("ggml.bos_token_id")).intValue(), eos = ((Long) kv.get("ggml.eos_token_id")).intValue();
         var tokenizer = Tokenizer.prepare(new TokenizerDefinition("gpt2", (String) kv.get("ggml.pre"), flags, tokens, types, merges, bos, eos));
         System.out.println(file.getFileName() + " pre=" + kv.get("ggml.pre") + " flags=" + flags + " identity " + tokenizer.definitionId() + " path " + tokenizer.encoderPath());
-        long ids = 0, t0 = System.nanoTime(); int differ = 0, refused = 0, shown = 0, remembered = 0, reference = 0;
+        long ids = 0, t0 = System.nanoTime(); int differ = 0, refused = 0, shown = 0, remembered = 0, reference = 0, utf8 = 0, utf8Refused = 0;
         var encoder = tokenizer.newEncoder();
         for (int parse = 0; parse < 2; parse++) {
             List<String> want = Files.readAllLines(Path.of(parse == 0 ? oracle0 : oracle1));
@@ -193,13 +197,20 @@ public final class ProfileCheck {
                 String g = Arrays.stream(got).mapToObj(String::valueOf).reduce((x, y) -> x + " " + y).orElse("");
                 if (!Arrays.equals(got, encoder.encode(text, new EncodeOptions(false, parse == 1, true)))) remembered++;
                 if (!Arrays.equals(got, tokenizer.encodeReference(text, new EncodeOptions(false, parse == 1, true)))) reference++;
+                byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+                var skip = new EncodeOptions(false, parse == 1, true);
+                if (!Arrays.equals(got, tokenizer.encodeUtf8(bytes, 0, bytes.length, skip))
+                        || !Arrays.equals(got, encoder.encodeUtf8(bytes, 0, bytes.length, skip))) utf8++;
+                try { tokenizer.encodeUtf8(bytes, 0, bytes.length, new EncodeOptions(false, parse == 1)); } catch (RuntimeException e) {
+                    if (e instanceof TokenizerFailure f && f.code() == TokenizerFailure.Code.UNREPRESENTABLE_INPUT) utf8Refused++; else throw e;
+                }
                 if (!g.equals(want.get(i).trim())) { differ++; if (shown++ < 3) System.out.println("  differs #" + i + " parse=" + parse + "\n    want " + want.get(i).trim() + "\n    got  " + g); }
                 try { tokenizer.encode(text, new EncodeOptions(false, parse == 1)); } catch (RuntimeException e) {
                     if (e instanceof TokenizerFailure f && f.code() == TokenizerFailure.Code.UNREPRESENTABLE_INPUT) refused++; else throw e;
                 }
             }
         }
-        System.out.printf("  texts=%d ids=%d differ=%d remembering-encoder-differs=%d reference-differs=%d refused-by-default=%d (%d ms)%n", texts.size() * 2, ids, differ, remembered, reference, refused, (System.nanoTime() - t0) / 1_000_000);
+        System.out.printf("  texts=%d ids=%d differ=%d remembering-encoder-differs=%d reference-differs=%d refused-by-default=%d utf8-differs=%d utf8-refused-by-default=%d (%d ms)%n", texts.size() * 2, ids, differ, remembered, reference, refused, utf8, utf8Refused, (System.nanoTime() - t0) / 1_000_000);
     }
 
     static String text(DataInputStream in) throws IOException { return new String(in.readNBytes(in.readInt()), StandardCharsets.UTF_8); }

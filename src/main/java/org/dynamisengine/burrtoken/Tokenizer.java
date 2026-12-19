@@ -1,12 +1,16 @@
 package org.dynamisengine.burrtoken;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.regex.Pattern;
@@ -37,6 +41,10 @@ public final class Tokenizer {
     private final Map<String,Integer> tokenIds;
     private final Map<Long,Integer> mergeRanks;
     private final Pattern controls;
+    // The controls in the pattern's order, as UTF-8, and their positions by first two bytes, for encodeUtf8.
+    private byte[][] controlBytes;
+    private int[] controlTokenIds;
+    private int[][] controlsByPrefix;
 
     private final String definitionDigest, schema;
     /** Null for the qualified Llama 3.1 profile. */
@@ -136,6 +144,20 @@ public final class Tokenizer {
         special.sort(Comparator.comparingInt(String::length).reversed());
         definitionDigest = definition.identity();
         controls=Pattern.compile(String.join("|",special.stream().map(Pattern::quote).toList()));
+        controlBytes = new byte[special.size()][];
+        controlTokenIds = new int[special.size()];
+        var byPrefix = new HashMap<Integer, ArrayList<Integer>>();
+        boolean shortControl = false;
+        for (int k = 0; k < special.size(); k++) {
+            controlBytes[k] = special.get(k).getBytes(StandardCharsets.UTF_8);
+            controlTokenIds[k] = tokenIds.get(special.get(k));
+            if (controlBytes[k].length < 2) shortControl = true;
+            else byPrefix.computeIfAbsent((controlBytes[k][0] & 0xff) << 8 | controlBytes[k][1] & 0xff, x -> new ArrayList<>()).add(k);
+        }
+        if (!shortControl) {
+            controlsByPrefix = new int[1 << 16][];
+            byPrefix.forEach((key, list) -> controlsByPrefix[key] = list.stream().mapToInt(Integer::intValue).toArray());
+        }
         vocabulary = PackedEncoder.Vocabulary.of(tokens, merges, id -> tokenBytes(id, false));
     }
 
@@ -192,6 +214,86 @@ public final class Tokenizer {
     /** Room for one short piece per 64 characters, from 16 to 8,192. Only pieces that are not one token need it. */
     private static int recentBits(int length) {
         return Math.clamp(32 - Integer.numberOfLeadingZeros(length >>> 6), 4, 13);
+    }
+
+    /**
+     * Encode {@code length} bytes of UTF-8 text starting at {@code offset}. The IDs are exactly those {@link #encode}
+     * returns for the same text decoded as a String, under every option. Malformed UTF-8 (RFC 3629) is refused with
+     * {@link TokenizerFailure.Code#MALFORMED_INPUT} and the index of the first bad byte, counted from {@code offset} in
+     * {@link TokenizerFailure.Unit#UTF8_INDEX}; it is never replaced. The caller keeps the array, which is neither
+     * changed nor kept. Any other failure reports its place in the same unit. Families that do not use the packed
+     * encoder decode the bytes strictly and take the String path.
+     *
+     * @throws IndexOutOfBoundsException if {@code offset} and {@code length} do not lie within {@code input}
+     * @since 1.1.0
+     */
+    public int[] encodeUtf8(byte[] input, int offset, int length, EncodeOptions options) {
+        return encodeUtf8(vocabulary == null ? null : new PackedEncoder(vocabulary, null, recentBits(Math.max(0, length)), vector),
+                input, offset, length, options);
+    }
+
+    int[] encodeUtf8(PackedEncoder encoder, byte[] input, int offset, int length, EncodeOptions options) {
+        if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
+        if (input == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        Objects.checkFromIndexSize(offset, length, input.length);
+        // Families on the general path, and any without the packed encoder, decode and take the String path.
+        if (general != null || encoder == null || (options.parseSpecial() && controlsByPrefix == null)) {
+            String text = strictText(input, offset, length);
+            try {
+                return encode(encoder, text, options);
+            } catch (InvalidArgument failure) {
+                if (failure.unit() != UTF16_INDEX) throw failure;
+                // Report the place as a byte index into the caller's input, as the byte path does.
+                int at = text.substring(0, (int) failure.position()).getBytes(StandardCharsets.UTF_8).length;
+                throw new InvalidArgument(failure.code(), UTF8_INDEX, at, failure.getMessage());
+            }
+        }
+        encoder.begin();
+        if (options.addBos()) encoder.append(bos);
+        int start = offset, end = offset + length;
+        if (options.parseSpecial()) {
+            for (int i = offset; i + 1 < end; ) {
+                int[] candidates = controlsByPrefix[(input[i] & 0xff) << 8 | input[i + 1] & 0xff];
+                int found = -1;
+                if (candidates != null) {
+                    for (int k : candidates) {
+                        byte[] c = controlBytes[k];
+                        if (c.length <= end - i && Arrays.equals(input, i, i + c.length, c, 0, c.length)) {
+                            found = k;
+                            break;
+                        }
+                    }
+                }
+                if (found < 0) {
+                    i++;
+                    continue;
+                }
+                malformedAt(encoder.appendUtf8(input, start, i - start), offset);
+                encoder.append(controlTokenIds[found]);
+                i += controlBytes[found].length;
+                start = i;
+            }
+        }
+        malformedAt(encoder.appendUtf8(input, start, end - start), offset);
+        return encoder.result();
+    }
+
+    private static void malformedAt(int at, int offset) {
+        if (at >= 0) throw new InvalidArgument(MALFORMED_INPUT, UTF8_INDEX, at - offset, "Text is not valid UTF-8");
+    }
+
+    /** Decode strictly: malformed UTF-8 is refused at the start of its sequence, never replaced. */
+    static String strictText(byte[] input, int offset, int length) {
+        ByteBuffer bytes = ByteBuffer.wrap(input, offset, length);
+        var decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+        CharBuffer chars = CharBuffer.allocate(length);
+        var result = decoder.decode(bytes, chars, true);
+        if (result.isError()) {
+            throw new InvalidArgument(MALFORMED_INPUT, UTF8_INDEX, bytes.position() - offset, "Text is not valid UTF-8");
+        }
+        decoder.flush(chars);
+        return chars.flip().toString();
     }
 
     /** Encode with the given packed encoder, or with the reference when it is null. */

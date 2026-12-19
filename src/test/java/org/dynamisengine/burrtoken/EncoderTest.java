@@ -1,10 +1,13 @@
 package org.dynamisengine.burrtoken;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -254,6 +257,152 @@ class EncoderTest {
         return assertInstanceOf(TokenizerFailure.class, assertThrows(RuntimeException.class, call::run));
     }
 
+    private interface Utf8Encoding { int[] encode(byte[] input, int offset, int length, EncodeOptions options); }
+
+    /** Every way to encode UTF-8 bytes, on both paths, and the decoding fallback. */
+    private static List<Utf8Encoding> utf8Encodings() {
+        var all = new ArrayList<Utf8Encoding>(List.of(tokenizer::encodeUtf8, tokenizer.newEncoder()::encodeUtf8,
+                tokenizer.newEncoder(tokenizer.newWordTable(8))::encodeUtf8,
+                (input, offset, length, options) -> tokenizer.encodeUtf8(null, input, offset, length, options)));
+        for (boolean vector : PackedEncoder.vectorModule() ? new boolean[]{true, false} : new boolean[]{false}) {
+            for (int bits : new int[]{4, PackedEncoder.MOST_RECENT_BITS}) {
+                var encoder = packed(vector, bits, tokenizer.newWordTable(1));
+                all.add((input, offset, length, options) -> tokenizer.encodeUtf8(encoder, input, offset, length, options));
+            }
+        }
+        return all;
+    }
+
+    private static byte[] utf8(String text) { return text.getBytes(StandardCharsets.UTF_8); }
+
+    /** Encode the bytes from inside a larger array of invalid bytes, and check that the caller's array is unchanged. */
+    private static int[] encodeInside(Utf8Encoding encoding, byte[] bytes, int before, EncodeOptions options) {
+        byte[] input = new byte[before + bytes.length + 3];
+        Arrays.fill(input, (byte) 0xff);
+        System.arraycopy(bytes, 0, input, before, bytes.length);
+        byte[] copy = input.clone();
+        int[] ids = encoding.encode(input, before, bytes.length, options);
+        assertArrayEquals(copy, input, "the caller's bytes are unchanged");
+        return ids;
+    }
+
+    /** The JDK's strict decoding: the text, or the index of the first malformed sequence. */
+    private static Object decodeStrictly(byte[] bytes) {
+        var in = ByteBuffer.wrap(bytes);
+        var out = CharBuffer.allocate(bytes.length);
+        var result = StandardCharsets.UTF_8.newDecoder().decode(in, out, true);
+        return result.isError() ? (Object) in.position() : out.flip().toString();
+    }
+
+    /** Every UTF-8 encoding returns the reference IDs of the decoded text, or refuses it where the JDK does. */
+    private static boolean checkUtf8(List<Utf8Encoding> encodings, byte[] bytes, EncodeOptions options) {
+        Object decoded = decodeStrictly(bytes);
+        for (int e = 0; e < encodings.size(); e++) {
+            final int i = e;
+            var encoding = encodings.get(i);
+            int before = (i + bytes.length) % 9;
+            if (decoded instanceof String text) {
+                int[] expected = tokenizer.encodeReference(text, options);
+                int[] actual = encodeInside(encoding, bytes, before, options);
+                if (!Arrays.equals(expected, actual)) {
+                    fail("encoding " + i + " differs at " + Arrays.mismatch(expected, actual) + " in " + HexFormat.of().formatHex(bytes));
+                }
+            } else {
+                var failure = failure(() -> encodeInside(encoding, bytes, before, options));
+                assertEquals(TokenizerFailure.Code.MALFORMED_INPUT, failure.code());
+                assertEquals(TokenizerFailure.Unit.UTF8_INDEX, failure.unit());
+                assertEquals((long) (Integer) decoded, failure.position(), () -> "encoding " + i + " in " + HexFormat.of().formatHex(bytes));
+                assertArrayEquals(tokenizer.encodeReference("after failure", PLAIN), encodeInside(encoding, utf8("after failure"), 0, PLAIN));
+            }
+        }
+        return decoded instanceof String;
+    }
+
+    @Test void utf8MatchesTheReference() {
+        var encodings = utf8Encodings();
+        var random = new Random(20261219);
+        String letters = "etaoinshrdlu";
+        EncodeOptions[] options = {EncodeOptions.RAW, CONTROLS, PLAIN, new EncodeOptions(true, false), new EncodeOptions(false, true)};
+        for (int i = 0; i < 6_000; i++) {
+            int[] pool = POOLS[random.nextInt(POOLS.length)];
+            var text = new StringBuilder();
+            int length = random.nextInt(i % 50 == 0 ? 600 : 100);
+            for (int j = 0; j < length; j++) {
+                int kind = random.nextInt(40);
+                if (kind == 0) text.append("x".repeat(random.nextInt(90)));
+                else if (kind == 1) text.append(i % 2 == 0 ? "<|eot_id|>" : "<|eot_id");
+                else if (kind == 2) text.append("<|begin_of_text|><|end_of_text|>");
+                else if (kind < 12) {
+                    text.append(' ');
+                    for (int k = random.nextInt(40); k > 0; k--) text.append(letters.charAt(random.nextInt(letters.length())));
+                } else text.appendCodePoint(pool[random.nextInt(pool.length)]);
+            }
+            assertTrue(checkUtf8(encodings, utf8(text.toString()), options[i % options.length]));
+        }
+    }
+
+    /** Pieces of text and of broken UTF-8: bad leads, overlong forms, surrogates, too high, cut short. */
+    private static final byte[][] VALID = {utf8("a"), utf8(" the"), utf8("x".repeat(37)), utf8("é"), utf8("中"), utf8("🚀"),
+        utf8("<|eot_id|>"), utf8("<|eot_id"), utf8("\n\n")};
+    private static final byte[][] BROKEN = hex("80", "bf", "c0af", "c1bf", "c2", "df", "e09fbf", "e0a0", "eda080", "ed9fbf",
+        "efbf", "f08fbfbf", "f09080", "f4908080", "f48fbfbf", "f5", "ff", "e4b8");
+
+    private static byte[][] hex(String... pieces) {
+        return Arrays.stream(pieces).map(HexFormat.of()::parseHex).toArray(byte[][]::new);
+    }
+
+    @Test void malformedUtf8IsReportedAtItsPlace() {
+        var encodings = utf8Encodings();
+        var random = new Random(19);
+        int accepted = 0, refused = 0;
+        for (int i = 0; i < 20_000; i++) {
+            var bytes = new java.io.ByteArrayOutputStream();
+            for (int j = random.nextInt(i % 100 == 0 ? 120 : 8); j > 0; j--) {
+                bytes.writeBytes(random.nextInt(10) < 8 ? VALID[random.nextInt(VALID.length)] : BROKEN[random.nextInt(BROKEN.length)]);
+            }
+            if (checkUtf8(encodings, bytes.toByteArray(), i % 2 == 0 ? CONTROLS : EncodeOptions.RAW)) accepted++;
+            else refused++;
+        }
+        assertTrue(accepted > 5_000 && refused > 5_000, accepted + " accepted, " + refused + " refused");
+    }
+
+    /** Every place in and around the 8- and 32-byte blocks that skip ASCII. */
+    @Test void utf8BlockEdgesMatchTheReference() {
+        var encodings = utf8Encodings();
+        byte[][] inserts = {utf8("é"), utf8("🚀"), utf8("<|eot_id|>"), hex("80")[0], hex("e4b8")[0], hex("eda080")[0]};
+        for (int length = 0; length <= 72; length++) {
+            for (int at = 0; at <= length; at++) {
+                for (byte[] insert : inserts) {
+                    var bytes = new java.io.ByteArrayOutputStream();
+                    bytes.writeBytes(utf8("ab ".repeat(length).substring(0, at)));
+                    bytes.writeBytes(insert);
+                    bytes.writeBytes(utf8("cd ".repeat(length).substring(at, length)));
+                    checkUtf8(encodings, bytes.toByteArray(), CONTROLS);
+                }
+            }
+        }
+    }
+
+    @Test void utf8ArgumentsAreChecked() {
+        byte[] text = utf8("hello");
+        for (Utf8Encoding encoding : utf8Encodings()) {
+            assertEquals(TokenizerFailure.Code.INCOMPATIBLE_OPTIONS, failure(() -> encoding.encode(text, 0, 5, null)).code());
+            assertEquals(TokenizerFailure.Code.MALFORMED_INPUT, failure(() -> encoding.encode(null, 0, 0, PLAIN)).code());
+            assertThrows(IndexOutOfBoundsException.class, () -> encoding.encode(text, 3, 3, PLAIN));
+            assertThrows(IndexOutOfBoundsException.class, () -> encoding.encode(text, -1, 2, PLAIN));
+            assertThrows(IndexOutOfBoundsException.class, () -> encoding.encode(text, 0, -1, PLAIN));
+            assertArrayEquals(new int[0], encoding.encode(text, 5, 0, PLAIN));
+            assertArrayEquals(new int[] {BOS}, encoding.encode(text, 2, 0, CONTROLS));
+            assertArrayEquals(tokenizer.encodeReference("ell", PLAIN), encoding.encode(text, 1, 3, PLAIN));
+        }
+    }
+
+    @Test void manyControlsStayFastAsUtf8() {
+        byte[] text = utf8("<|eot_id|>a".repeat(200_000));
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(10),
+                () -> assertEquals(400_001, tokenizer.encodeUtf8(text, 0, text.length, CONTROLS).length));
+    }
+
     @Test void clearLeavesNoTextBehind() throws Exception {
         String secret = "sesame opensesameopensesame";
         var encoder = packed(PackedEncoder.vectorModule(), PackedEncoder.MOST_RECENT_BITS, tokenizer.newWordTable(1));
@@ -262,6 +411,12 @@ class EncoderTest {
         encoder.clear();
         assertFalse(holdsText(encoder));
         assertArrayEquals(tokenizer.encodeReference(secret, PLAIN), tokenizer.encode(encoder, secret, PLAIN));
+        encoder.clear();
+        byte[] bytes = utf8(secret.repeat(40));
+        tokenizer.encodeUtf8(encoder, bytes, 0, bytes.length, CONTROLS);
+        assertTrue(holdsText(encoder));
+        encoder.clear();
+        assertFalse(holdsText(encoder));
     }
 
     /** True if any buffer or table of the encoder holds something other than zeros. */

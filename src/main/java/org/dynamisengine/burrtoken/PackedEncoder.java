@@ -140,6 +140,79 @@ final class PackedEncoder {
         output[size++] = id;
     }
 
+    /** Append the IDs of ordinary text given as UTF-8. Return -1, or the index in {@code src} where the first malformed sequence starts. */
+    int appendUtf8(byte[] src, int from, int length) {
+        int n = loadUtf8(src, from, length);
+        if (n < 0) return -1 - n;
+        room(n / 3 + WINDOW);
+        if (placed) {
+            Arrays.fill(places, 0);
+            placed = false;
+        }
+        size = pieces(input, n, output, size);
+        mergeWaiting(input);
+        return -1;
+    }
+
+    /**
+     * Check strict UTF-8 (RFC 3629, with the same verdicts and positions as Java's reporting decoder) while copying it
+     * with padding. Return the length, or -1 - index of the first malformed sequence.
+     */
+    int loadUtf8(byte[] src, int from, int length) {
+        if (input.length < length + PAD) input = new byte[length + (length >>> 4) + PAD];
+        byte[] to = input;
+        int i = from, end = from + length, at = 0;
+        while (i < end) {
+            while (i + 32 <= end) {
+                long w = (long) LONG.get(src, i), x = (long) LONG.get(src, i + 8);
+                long y = (long) LONG.get(src, i + 16), z = (long) LONG.get(src, i + 24);
+                LONG.set(to, at, w);
+                LONG.set(to, at + 8, x);
+                LONG.set(to, at + 16, y);
+                LONG.set(to, at + 24, z);
+                if (((w | x | y | z) & HIGH) != 0) break;
+                i += 32;
+                at += 32;
+            }
+            if (i + 8 <= end) {
+                long word = (long) LONG.get(src, i);
+                LONG.set(to, at, word);
+                int run = Long.numberOfTrailingZeros(word & HIGH) >>> 3;
+                i += run;
+                at += run;
+                if (run == 8) continue;
+            }
+            if (i == end) break;
+            int b = src[i];
+            if (b >= 0) {
+                to[at++] = (byte) b;
+                i++;
+                continue;
+            }
+            int lead = b & 0xff, size, low = 0x80, high = 0xbf;
+            if (lead < 0xc2) return -1 - i;
+            else if (lead < 0xe0) size = 2;
+            else if (lead < 0xf0) {
+                size = 3;
+                if (lead == 0xe0) low = 0xa0;
+                else if (lead == 0xed) high = 0x9f;
+            } else if (lead < 0xf5) {
+                size = 4;
+                if (lead == 0xf0) low = 0x90;
+                else if (lead == 0xf4) high = 0x8f;
+            } else return -1 - i;
+            if (end - i < size) return -1 - i;
+            int second = src[i + 1] & 0xff;
+            if (second < low || second > high) return -1 - i;
+            for (int k = 2; k < size; k++) if ((src[i + k] & 0xc0) != 0x80) return -1 - i;
+            for (int k = 0; k < size; k++) to[at + k] = src[i + k];
+            i += size;
+            at += size;
+        }
+        Arrays.fill(to, at, (at + 128) & -64, (byte) 0xff);
+        return at;
+    }
+
     /** Append the IDs of ordinary text. False if it holds an unpaired surrogate. */
     boolean append(String text) {
         int n = load(text);

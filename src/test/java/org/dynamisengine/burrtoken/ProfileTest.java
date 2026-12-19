@@ -115,6 +115,38 @@ class ProfileTest {
                 "llama.cpp picks one of two spellings by hash order");
     }
 
+    /** These families decode the bytes and take the String path, with failures placed in the caller's bytes. */
+    @Test void utf8MatchesTheStringPathInEveryFamily() {
+        var plain = new EncodeOptions(false, false);
+        var controls = new EncodeOptions(true, true);
+        for (String pre : new String[] {"gpt-2", "smollm", "qwen2", "gpt-4o"}) {
+            var tokenizer = Tokenizer.prepare(definition(pre, Map.of(), false));
+            for (String text : new String[] {"", " the 1234 HelloWorld", "é中🚀 <|endoftext|> <tool>x", "'S oW 12345"}) {
+                byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                for (var options : new EncodeOptions[] {plain, controls}) {
+                    assertArrayEquals(tokenizer.encode(text, options), tokenizer.encodeUtf8(bytes, 0, bytes.length, options), pre);
+                    assertArrayEquals(tokenizer.encode(text, options), tokenizer.newEncoder().encodeUtf8(bytes, 0, bytes.length, options), pre);
+                }
+            }
+            byte[] broken = {'a', 'b', (byte) 0xc3, 'c'};
+            var failure = assertInstanceOf(TokenizerFailure.class,
+                    assertThrows(IllegalArgumentException.class, () -> tokenizer.encodeUtf8(broken, 1, 3, plain)));
+            assertEquals(TokenizerFailure.Code.MALFORMED_INPUT, failure.code(), pre);
+            assertEquals(TokenizerFailure.Unit.UTF8_INDEX, failure.unit(), pre);
+            assertEquals(1, failure.position(), pre);
+        }
+        var missing = Tokenizer.prepare(definition("smollm", Map.of(), true));
+        String text = "é中\u0004b";
+        byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var failure = assertInstanceOf(TokenizerFailure.class,
+                assertThrows(IllegalArgumentException.class, () -> missing.encodeUtf8(bytes, 0, bytes.length, plain)));
+        assertEquals(TokenizerFailure.Code.UNREPRESENTABLE_INPUT, failure.code());
+        assertEquals(TokenizerFailure.Unit.UTF8_INDEX, failure.unit());
+        assertEquals(5, failure.position(), "after two bytes of é and three of 中");
+        var skip = new EncodeOptions(false, false, true);
+        assertArrayEquals(missing.encode(text, skip), missing.encodeUtf8(bytes, 0, bytes.length, skip));
+    }
+
     @Test void missingBytesAreRefusedUnlessSkipped() {
         var tokenizer = Tokenizer.prepare(definition("smollm", Map.of(), true));
         var failure = assertThrows(IllegalArgumentException.class, () -> tokenizer.encode("a\u0004b", new EncodeOptions(false, false)));
