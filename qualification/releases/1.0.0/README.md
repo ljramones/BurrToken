@@ -38,3 +38,10 @@ python3 -B scripts/stage-release.py \
   --output "$NEW_STAGE" --maven-cache "$MAVEN_CACHE" --leak-scanner "$LEAK_SCANNER"
 cmp qualification/releases/1.0.0/SHA256SUMS "$NEW_STAGE/SHA256SUMS"
 ```
+
+## Publication and download check
+
+Published on 19 December 2026 as the GitHub release [v1.0.0](https://github.com/ljramones/BurrToken/releases/tag/v1.0.0). The annotated tag is on `d14cfca`, and `main` moved to the release record. The four files were downloaded into an empty folder outside the checkout:
+- all four were byte-identical to the staged copy, and `SHA256SUMS` verified;
+- the Maven archive's runtime and conformance jars, installed into an empty local Maven repository, were identical to the staged jars;
+- the conformance replay passed from the installed jars on the scalar and Vector API paths.
