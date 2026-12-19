@@ -74,10 +74,12 @@ def build(root, dest, source, opts):
         "META-INF/MANIFEST.MF": ("Manifest-Version: 1.0\r\nAutomatic-Module-Name: org.dynamisengine.burrtoken.conformance\r\n"
                                  f"Implementation-Version: {version}\r\nBurr-Source-Revision: {source}\r\n\r\n").encode(),
         "burr-suite/inputs.tsv": inputs, "burr-suite/expected.tsv": q / "conformance/expected.tsv",
+        "burr-suite/utf8-cases.tsv": q / "conformance/utf8-cases.tsv",
         "burr-suite/pieces.sha256": ("\n".join(frozen["token_pieces_sha256"]) + "\n").encode(),
         "burr-suite/identity-vector.json": q / "scalar/identity-vector.json",
         "burr-suite/oracle-receipt.json": q / "t0/oracle-receipt.json",
         "README.md": q / "conformance/README.md", "regenerate/freeze.py": q / "conformance/freeze.py",
+        "regenerate/utf8_cases.py": q / "conformance/utf8_cases.py",
         "src/ConformanceSuite.java": q / "conformance/ConformanceSuite.java",
     })
     for file in (q / "oracle").iterdir():

@@ -2,7 +2,7 @@
 
 BurrToken is a standalone Java 25 tokenizer for training and inference. It gives NNJava and ExpressoInference a common tokenization contract. Version 0.2.0 supports Llama 3.1 and 3.2. Its scalar and Vector API paths reproduce the pinned llama.cpp token IDs on the published conformance cases.
 
-BurrToken was called Burr until 18 December 2026. Version 1.0.0 supports the Llama 3.1 and 3.2, SmolLM2, GPT-2, Qwen3 and gpt-oss tokenizers: see [supported tokenizer families](#supported-tokenizer-families). From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`. The runtime jar is under 100 KB and needs nothing outside the JDK. Which consumers use which version, and how far each has been checked, is in [release and consumer status](#release-and-consumer-status).
+BurrToken was called Burr until 18 December 2026. Version 1.1.0 supports the Llama 3.1 and 3.2, SmolLM2, GPT-2, Qwen3 and gpt-oss tokenizers: see [supported tokenizer families](#supported-tokenizer-families). It adds `encodeUtf8`, which encodes UTF-8 bytes directly: see [UTF-8 input](#utf-8-input). From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`. The runtime jar is about 100 KB and needs nothing outside the JDK. Which consumers use which version, and how far each has been checked, is in [release and consumer status](#release-and-consumer-status).
 
 ## How BurrToken works
 
@@ -81,7 +81,7 @@ flowchart TB
   at a time with bit operations and Java's Vector API. It is used only where BurrToken has shown, when
   the tokenizer is prepared, that it cannot change a number. On new text it is 12 to 15 times faster than Burr 0.1.0's
   step-by-step encoder.
-- **Small and self-contained.** One jar of under 100 KB, pure Java 25, no native code and no other libraries. The
+- **Small and self-contained.** One jar of about 100 KB, pure Java 25, no native code and no other libraries. The
   vocabulary comes from the model file the caller already has; BurrToken never ships one.
 - **Private by default.** A plain call forgets the text when it returns. An encoder that remembers words to save time
   belongs to one caller, and a shared word table is meant for one trusted job, such as a training run, never for
@@ -93,30 +93,41 @@ the [prior-art survey](docs/research/Burr-Tokenization-Prior-Art.md).
 
 ## Install
 
-BurrToken is published as [GitHub releases](https://github.com/ljramones/BurrToken/releases), not on Maven Central. Download `burrtoken-1.0.0-maven.zip` and `SHA256SUMS` from the [v1.0.0 release](https://github.com/ljramones/BurrToken/releases/tag/v1.0.0), then install it into your local Maven repository:
+BurrToken is published as [GitHub releases](https://github.com/ljramones/BurrToken/releases), not on Maven Central. Download `burrtoken-1.1.0-maven.zip` and `SHA256SUMS` from the [v1.1.0 release](https://github.com/ljramones/BurrToken/releases/tag/v1.1.0), then install it into your local Maven repository:
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing
-unzip burrtoken-1.0.0-maven.zip
-cd burrtoken-1.0.0/repository/org/dynamisengine/burrtoken/1.0.0
-mvn install:install-file -Dfile=burrtoken-1.0.0.jar -DpomFile=burrtoken-1.0.0.pom
+unzip burrtoken-1.1.0-maven.zip
+cd burrtoken-1.1.0/repository/org/dynamisengine/burrtoken/1.1.0
+mvn install:install-file -Dfile=burrtoken-1.1.0.jar -DpomFile=burrtoken-1.1.0.pom
 ```
 
 ```xml
 <dependency>
     <groupId>org.dynamisengine</groupId>
     <artifactId>burrtoken</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
 From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`, and the conformance suite is `org.dynamisengine.burrtoken.conformance`. Code written for Burr 0.1.0 or BurrToken 0.2.0, which used `org.dynamisengine.burr`, moves by changing its imports (and, from 0.1.0, the artifactId). The API, the token IDs and the tokenizer identity strings (such as `burr.llama31-bpe.v1:…`) are unchanged, so a pinned identity still matches. Run with `--add-modules jdk.incubator.vector` to use the Vector API path; without it, BurrToken uses its scalar path and returns the same IDs.
 
+Upgrading from 1.0.0 needs no change: 1.1.0 only adds `encodeUtf8` and the failure unit `UTF8_INDEX`. One caution: an exhaustive `switch` over `TokenizerFailure.Unit` with no `default` branch no longer compiles against 1.1.0, and a copy compiled against 1.0.0 throws `MatchException` if a byte failure reaches it. Give such a switch a `default` branch.
+
+## UTF-8 input
+
+`encodeUtf8(bytes, offset, length, options)`, on `Tokenizer` and on `TokenEncoder`, encodes a slice of a byte array as UTF-8 text. It returns exactly the IDs `encode` returns for the same text as a String, under every option. Use it when the text arrives as bytes, from files, network requests or native callers.
+
+- **Strict.** Malformed UTF-8 (RFC 3629: overlong forms, surrogates, values above U+10FFFF, cut-short sequences) is refused with `MALFORMED_INPUT`, never replaced. The failure's unit is `UTF8_INDEX`, and its position is the first byte of the bad sequence, counted from `offset`. Other failures, such as a missing byte in SmolLM2, also report a byte position.
+- **Bounds.** Only the slice is read. A slice outside the array throws `IndexOutOfBoundsException`. The caller's array is neither changed nor referenced after the call.
+- **Fast path.** Llama 3.1 and 3.2 (`llama-bpe`) check and encode the bytes directly, with no String. The other families decode the bytes strictly and then encode the String, with the same IDs and refusals.
+- **What it keeps.** `Tokenizer.encodeUtf8` keeps nothing after the call. Its scratch space is dropped, not zeroed. A `TokenEncoder` keeps a copy of the text, even of a call that failed, until `clear()`, which zeroes its buffers. Buffers it outgrew earlier, and copies made by the garbage collector, are not zeroed, so `clear()` is not a secure erase.
+
 ## Build and verify
 
-Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-1.0.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
+Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-1.1.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
 
-The application supplies the tokenizer data (vocabulary, token types and merges from the model's GGUF file). BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
+The application supplies the tokenizer data (vocabulary, token types and merges from the model's GGUF file). BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.1.0 release evidence](qualification/releases/1.1.0/README.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
 
 ## Supported tokenizer families
 
@@ -150,7 +161,8 @@ How each family was checked: [qualification/profiles](qualification/profiles/REA
 | Version | Published | Download verified | Consumer adapter tests | Consumer acceptance |
 | --- | --- | --- | --- | --- |
 | Burr 0.1.0 | Yes, 18 December ([v0.1.0](https://github.com/ljramones/BurrToken/releases/tag/v0.1.0)) | Yes, byte-identical to the qualified staging | ExpressoInference: Gates A–E passed on the staged bytes, 16 December, including all four live captures | EI 0.4.0 approved it on conditions, two of which are not yet recorded as met. EI 0.4.0 is not yet published |
-| BurrToken 1.0.0 | 19 December ([v1.0.0](https://github.com/ljramones/BurrToken/releases/tag/v1.0.0)) | Recorded in the [release evidence](qualification/releases/1.0.0/README.md) | None yet | None yet. EI moves to 1.0.0 when its Phase 5 opens, changing its imports and artifactId |
+| BurrToken 1.1.0 | [v1.1.0](https://github.com/ljramones/BurrToken/releases/tag/v1.1.0) | Recorded in the [release evidence](qualification/releases/1.1.0/README.md) | None yet | None yet |
+| BurrToken 1.0.0 | Yes, 19 December ([v1.0.0](https://github.com/ljramones/BurrToken/releases/tag/v1.0.0)) | Yes, and installed into an empty Maven repository. EI's qualification command passed on the staged bytes | None yet | None yet. EI moves when its Phase 5 opens, changing its imports and artifactId |
 | BurrToken 0.2.0 | Yes, 18 December ([v0.2.0](https://github.com/ljramones/BurrToken/releases/tag/v0.2.0)) | Yes, and installed into an empty Maven repository | None yet | None yet. Superseded by 1.0.0 |
 
 NNJava does not use BurrToken yet. Its adoption (roadmap T4) needs a named training workload and has not been qualified. Details: [implementation status](docs/implementation/STATUS.md).
@@ -159,7 +171,7 @@ NNJava does not use BurrToken yet. Its adoption (roadmap T4) needs a named train
 
 `Tokenizer.encode` uses the packed encoder by default and forgets everything when it returns. `newEncoder()` gives an encoder that remembers the words it has seen until `clear()`, which pays off when the same text comes back, as with a chat prompt that grows each turn. Keep one per session. `newEncoder(WordTable)` shares remembered words between encoders within one trusted job, such as preparing a training corpus; never share one between users. See [choosing an encoder](qualification/scalar/README.md#choosing-an-encoder). The [research note](docs/research/Burr-Packed-Encoder.md) explains how the encoder works and credits the projects whose ideas it uses.
 
-Scored benchmarks, Apple M4 Max, one thread. They timed the classes released as 0.2.0. Version 1.0.0 runs the same Llama encoder: an unscored side-by-side check on 19 December, on the same new-text documents, found it no slower than 0.2.0 on either path.
+Scored benchmarks, Apple M4 Max, one thread. They timed the classes released as 0.2.0. Versions 1.0.0 and 1.1.0 run the same Llama encoder for `encode`: an unscored side-by-side check on 19 December, on the same new-text documents, found 1.0.0 no slower than 0.2.0 on either path. The `encodeUtf8` figures below were measured on its X13 prototype, not on the released classes.
 
 **New text** (night of 18 December). Each request encodes a different document of about 4,096 or 32,768 tokens that no encoder had seen before, which is what training data and real prompts look like. Noise between identical builds was up to 5.6% at 4K and 3.2% at 32K, and every comparison below is clear of it.
 
@@ -174,6 +186,17 @@ Scored benchmarks, Apple M4 Max, one thread. They timed the classes released as 
 | Remembering vs tuetoken | 47 µs vs 32 µs: takes 44% longer | 351 µs vs 259 µs: takes 36% longer |
 
 Every encoder returned exactly the same IDs. Times in different rows come from different paired comparisons, so they differ slightly.
+
+**UTF-8 bytes** (morning of 19 December, the X13 prototype of `encodeUtf8`). The same new-text documents, given as UTF-8 bytes, timed against three ways of encoding them as a String. The percentage is the median paired difference over the median time of the String way. Noise between identical builds was up to 3.8% at 4K and 4.3% at 32K. A result is too close to call when the blocks disagree on its direction or it does not exceed the noise.
+
+| Comparison, new text | 4K documents | 32K documents |
+|---|---|---|
+| `encodeUtf8` vs `encode(new String(bytes, UTF_8))` | 59 µs vs 66 µs: 8.6% faster, too close to call | 389 µs vs 460 µs: **16.1% faster** |
+| `encodeUtf8` vs `encode` with a strict UTF-8 decoder first | 59 µs vs 66 µs: **10.4% faster** | 399 µs vs 493 µs: **19.9% faster** |
+| `encodeUtf8` vs `encode` of a String already made | 59 µs vs 62 µs: too close to call | 389 µs vs 406 µs: too close to call |
+| Allocation per document, `encodeUtf8` vs `new String` first | 96 KB vs 172 KB: 44% less | 704 KB vs 1,614 KB: 56% less |
+
+`new String` replaces malformed bytes with U+FFFD. `encodeUtf8` and the strict decoder refuse them instead.
 
 **Repeated prompt** (night of 17 December). These results are for a repeated prompt: each prompt of 4,096 or 32,768 tokens was encoded again and again. The shared word table was not part of this run. Times are per encode; noise between identical builds was 0.5% at 4K and 0.7% at 32K, and every result below is clear of it.
 
@@ -206,7 +229,7 @@ The design proposal (0.1, 16 December 2026) describes Burr’s architecture, its
 
 The [current roadmap](docs/roadmap/BurrToken-Roadmap.md) (updated 19 December 2026) shows each stage's owner, dependencies, status and evidence, and adds T8, native compilation. The [16 December proposal](docs/roadmap/Burr-Roadmap.md) ([PDF](docs/roadmap/Burr-Roadmap.pdf)) is the historical baseline. It holds the detailed criteria for T0–T7 and the checks ExpressoInference must pass before phase 5b-1. See also the [EI Phase 5x handoff](docs/roadmap/EI-5x-handoff.md).
 
-Next: 1.1.0 adds encoding directly from UTF-8 bytes (`encodeUtf8`), for callers that start with bytes, such as files, network requests and native bindings. A scored benchmark on 19 December found it 16% faster than converting to a String first on 32K documents, with half the allocation.
+Next: the 1.x releases bring Qwen3 onto the fast path and larger vocabularies, then SentencePiece (Gemma 3, Mistral).
 
 Work in development, not released:
 - [`feature/native`](https://github.com/ljramones/BurrToken/tree/feature/native) is T8: a native library built with GraalVM Native Image, a C interface and examples in C, C++, Python, Go and Rust. It is built and checked only on Apple-silicon Macs so far.

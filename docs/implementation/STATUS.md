@@ -9,6 +9,7 @@
 | Burr 0.1.0 (`org.dynamisengine:burr`) | • T0.1–T0.3, T1, T2 and T3.1 qualification on 16 December, at `dd58e78`.<br>• Larry's release decision, then publication on 18 December as release v0.1.0.<br>• A fresh download was byte-identical to the qualified staging. [Release record](../../qualification/releases/0.1.0/README.md) | • T0.4 CPU timing record (see below).<br>• EI 0.4.0's remaining release conditions and its publication (see 5x below). | EI's Claude session for 5x; Larry for timing windows and EI release approval |
 | BurrToken 0.2.0 (`org.dynamisengine:burrtoken`) | • Published on 18 December as release v0.2.0 (tag on `109b7cc`).<br>• Its 19 class files are identical to the benchmarked build `2e2d35c`.<br>• Two identical builds; 22 unit tests; clean leak scan.<br>• The download was verified, and the Maven bundle installed into an empty repository. [Release record](../../qualification/releases/0.2.0/README.md) | • EI's full qualification command was not run for 0.2.0.<br>• No consumer has adopted it.<br>• The new-text half of the benchmark is still to be measured. | Burr for the benchmark; EI when Phase 5 changes its pin |
 | BurrToken 1.0.0 | Released on 19 December (tag `v1.0.0`). Adds GPT-2, SmolLM2, Qwen3 and gpt-oss, which match llama.cpp on 4,424 texts, and renames the package to `org.dynamisengine.burrtoken`. An unscored paired check found Llama 3.1 no slower than 0.2.0. [Release record](../../qualification/releases/1.0.0/README.md) | • EI's own gates when it moves to 1.0.0. BurrToken's run of EI's qualification command passed on 19 December. | Burr |
+| BurrToken 1.1.0 | Adds `encodeUtf8` on `Tokenizer` and `TokenEncoder`, and the failure unit `UTF8_INDEX`. The conformance suite gains `verifyUtf8`. Every family matches the String path with llama.cpp's IDs; Llama encodes the bytes directly. [Release record](../../qualification/releases/1.1.0/README.md) | • The speed check of the release port against the X13 prototype, if it was not completed before release (see the record). | Burr |
 | T8 native library | A development build on the local branch `feature/native`. The conformance replay passed through its C interface | Everything in [T8](../roadmap/BurrToken-Roadmap.md#t8--native-compilation-and-distribution); nothing native is released | Burr |
 
 Publication, download verification, adapter tests and consumer acceptance are separate steps, and each version has only the ones listed above.
@@ -35,8 +36,8 @@ Until then:
 ## Open items
 
 - **T0.4 CPU timing.** The [T0 record](../../qualification/t0/README.md) still lists T0.4 as open. The scored benchmark of 17 December timed Burr 0.1.0 on 4K and 32K prompts, but it has not been reconciled with T0.4's prepared-workload procedure.
-- **New-text benchmark.** On 17 December, macOS background work stopped the new-text windows twice. Their rerun is scheduled for the night of 18 December. Until it is scored, the published figures cover repeated prompts only.
-- **Release qualification for 0.2.0.** The EI release-qualification command was not run for 0.2.0. Run it for 1.0.0 before EI changes its pin.
+- **New-text benchmark.** Scored on the night of 18 December, after macOS background work had stopped the first attempts on 17 December. The README gives the results.
+- **Release qualification.** The EI release-qualification command was not run for 0.2.0. It passed for 1.0.0 on 19 December, after a one-line fix to the script.
 
 ## Resume
 
