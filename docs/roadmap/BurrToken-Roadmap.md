@@ -16,7 +16,7 @@ Status as of 18 December 2026. "Local" means a branch that has not been pushed.
 | T3 · Release | Burr; Larry approves | T2 | Done. Burr 0.1.0 published 18 December; download verified | [0.1.0 release record](../../qualification/releases/0.1.0/README.md) |
 | 5x · Adopt in EI | EI | T3 and EI's own prerequisites | EI records Gates A–E passed on Burr 0.1.0's staged bytes and a conditional approval for EI 0.4.0, both 16 December. EI 0.4.0 is not yet published | [EI handoff](EI-5x-handoff.md); EI `release/0.4.0` roadmap, Phase 5x row |
 | 5b-1 · Committed streaming | EI | EI Phase 4 and qualified 5x | Not started. EI Phase 4 is not yet complete | EI roadmap |
-| 5b-2 · Chat rendering | EI | 5b-1 | EI keeps chat rendering | EI roadmap |
+| 5b-2 · Chat rendering | EI | EI Phase 5 | EI keeps chat rendering | EI roadmap |
 | T4 · One NNJava workload | Burr and NNJava | T3 and a named NNJava training workload | Not started. NNJava does not use BurrToken yet, and nothing is qualified | None |
 | T5 · More profiles | Burr, with each requesting consumer | A consumer's request and an independent oracle | Released in 1.0.0, 19 December: GPT-2, SmolLM2, Qwen3 and gpt-oss | [T5 below](#t5--more-profiles) |
 | T6 · Incremental encoding | Burr and EI | EI Phase 7 and qualified full encoding | Waiting for EI Phase 7 | None |
@@ -129,3 +129,28 @@ References: [GraalVM Native Image](https://www.graalvm.org/jdk25/reference-manua
 ## Synchronising with other roadmaps
 
 The proposed passages for the ExpressoInference, Barista, Cupping and Burr concept roadmaps are unchanged. They are in the [baseline's Sync section](Burr-Roadmap.md#sync-proposed-text-for-the-local-roadmaps). EI has since adopted 5x in its own roadmap, on its local `release/0.4.0` branch.
+
+### Dynamic tokenization for NNJava (proposed)
+
+NNJava coordinates the DT phases in `ljramones/NNJava`, `docs/roadmap.md`, under **Dynamic tokenization**.
+BurrToken supplies the shared prompt planner. NNJava owns learned vectors and model weights. GPU execution
+belongs to the consumers. Ordinary tokenizer releases, including 1.1.0, proceed independently, as do T5
+profile qualification, T7 optimization and T8 native distribution.
+
+- **DT1 and DT2, after NNJava’s DT0 decision.** For DT1, produce deterministic prompt plans with
+  half-open base-ID spans, byte spans where defined and protected controls. Start with frequency ranking
+  (Bv) and recursive ranking (Dv). Require strict UTF-8 eligibility at every merge, charge the budget per
+  rule and preserve ordinary IDs at zero budget. Supply exact tuple expansion, a versioned semantic plan
+  identity and reproducible conformance fixtures. In parallel, NNJava’s DT2 can reuse T4 evidence for
+  ordinary tokenizer identity, dataset binding and ID parity, or establish that subset on a named
+  workload. Full T4 acceptance remains separate. DT1 and DT2 meet at DT3.
+- **DT4–DT6, research plans.** Verified plans from a pinned research build suffice for NNJava’s DT4 pilot.
+  A favorable pilot leads to DT5, where NNJava needs a pinned producer for fresh project-held-out prompts.
+  NNJava binds that planner to the confirmed model, composer and reference cases in its DT6 export.
+- **DT7–DT8, runtime planner.** A pinned candidate that reproduces the DT6 plans from raw prompts suffices
+  for private EI qualification. Supported distribution requires a published, verified BurrToken planner,
+  pinned in both consumers. NNJava rechecks its export and EI qualifies the exact distribution candidate
+  before model support is advertised. Each project decides publication or adoption separately.
+- **DT9, optional growing sessions.** After DT8 technical evidence, T6 incremental encoding supplies
+  stable boundaries. EI Phase 7 decides which corresponding KV state is safe to reuse. NNJava qualifies
+  any retraining for the append policy. Single-request work can finish independently.
