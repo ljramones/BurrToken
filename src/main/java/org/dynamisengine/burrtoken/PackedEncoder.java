@@ -31,12 +31,15 @@ final class PackedEncoder {
     private static final int SHORT = 15, PAD = 192, WINDOW = 64, SMALL_MERGE = 62, TIE = 7;
     /** Pieces merged side by side, and how many may wait. A lane is 64 ints, one for each byte and an edge on either side. */
     private static final int LANES = 3, WAITING = 256;
+    // Two 18-bit IDs and a 25-bit order fit in a positive long. The order plus
+    // six lane-position bits still fits in a nonnegative int, including NONE.
+    private static final int ID_BITS = 18, ORDER_BITS = ID_BITS + TIE;
     /** A pair that no rule merges. It sorts after every rule. */
-    private static final int NONE = (1 << 17 + TIE) - 1, EDGE = (1 << 17) - 1;
+    private static final int NONE = (1 << ORDER_BITS) - 1, EDGE = (1 << ID_BITS) - 1;
     private static final long MIX = 0x9e3779b97f4a7c15L, HIGH = 0x8080808080808080L;
     private static final int OTHER = 0, LETTER = 1, NUMBER = 2, SPACE = 3, NEWLINE = 4, QUOTE = 5, MULTI = 6, END = 7;
-    /** Splitting rules: Llama 3's, GPT-2's, or SmolLM2's (GPT-2's after every digit stands alone). */
-    static final int LLAMA3_RULES = 0, GPT2_RULES = 1, SMOLLM_RULES = 2;
+    /** Splitting rules: Llama 3, GPT-2, SmolLM2 and GGUF Qwen2. */
+    static final int LLAMA3_RULES = 0, GPT2_RULES = 1, SMOLLM_RULES = 2, QWEN2_RULES = 3;
     /** Places of the classes in each block of eight longs. The vector kernel finds letters in two parts. */
     static final int LETTERS = 0, CONTROLS = 1, MORE_LETTERS = 2, BREAKS = 3;
     static final int DIGITS = 4, QUOTES = 5, SPACES = 6, WIDE = 7;
@@ -278,7 +281,8 @@ final class PackedEncoder {
     }
 
     private int pieces(byte[] b, int n, int[] out, int size) {
-        if (vocabulary.rules != LLAMA3_RULES) return gptPieces(b, n, out, size);
+        boolean qwen = vocabulary.rules == QWEN2_RULES;
+        if (!qwen && vocabulary.rules != LLAMA3_RULES) return gptPieces(b, n, out, size);
         int blocks = (n + 128) >>> 6;
         if (planes.length < blocks * 8) planes = new long[blocks * 8 + (blocks & -8)];
         if (vector) VectorPlanes.fill(b, blocks, planes);
@@ -288,7 +292,7 @@ final class PackedEncoder {
             if (out.length - size < WINDOW + 8) out = more(size, WINDOW);
             // Every window opens at the start of a piece, so it needs nothing from the text before it.
             if (((long) LONG.get(b, base) & 0x8080) == 0) {
-                long starts = starts(planes, b, base);
+                long starts = starts(planes, b, base, qwen);
                 if (starts != 0) {
                     int start = base;
                     do {
@@ -301,7 +305,7 @@ final class PackedEncoder {
                     continue;
                 }
             }
-            int end = pieceEnd(b, base, n, (long) LONG.get(b, base));
+            int end = qwen ? qwenEnd(b, base, n) : pieceEnd(b, base, n, (long) LONG.get(b, base));
             if (out.length - size < end - base + 8) out = more(size, end - base);
             size = piece(b, base, end, out, size);
             base = end;
@@ -313,7 +317,7 @@ final class PackedEncoder {
      * Piece starts after {@code base}, one bit per byte, for the part of the next 64 bytes that this window settles.
      * Zero means the general rules must find the next end.
      */
-    private static long starts(long[] planes, byte[] b, int base) {
+    private static long starts(long[] planes, byte[] b, int base, boolean qwen) {
         int at = base >>> 6 << 3, shift = base & 63;
         long wide = window(planes, at + WIDE, shift);
         // Bytes from the first non-ASCII byte on are unknown.
@@ -327,10 +331,14 @@ final class PackedEncoder {
         long otherStart = others & ~(others << 1) & ~(spaces << 1);
         // Letters take one character before them: any white space except a line break, or a symbol that starts a piece.
         long start = otherStart | letters & ~(letters << 1 | (white & ~breaks) << 1 | otherStart << 1);
-        long digitStart = digits & ~(digits << 1), fourth = digits & digits << 1 & digits << 2 & digits << 3;
-        while (digitStart != 0) {
-            start |= digitStart;
-            digitStart = digitStart << 3 & fourth;
+        if (qwen) {
+            start |= digits;
+        } else {
+            long digitStart = digits & ~(digits << 1), fourth = digits & digits << 1 & digits << 2 & digits << 3;
+            while (digitStart != 0) {
+                start |= digitStart;
+                digitStart = digitStart << 3 & fourth;
+            }
         }
         // Line breaks right after symbols belong to the symbols.
         long carried = breaks + (breaks & others << 1);
@@ -701,32 +709,49 @@ final class PackedEncoder {
         return (c & 7) << 18 | (b[i + 1] & 63) << 12 | (b[i + 2] & 63) << 6 | b[i + 3] & 63;
     }
     private static int width(int cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
-    private static int kindAt(byte[] b, int i, int n) {
+    private static int kindAt(byte[] b, int i, int n, boolean qwen) {
         if (i >= n) return END;
+        if (qwen) return GptKinds.at(b, i);
         int cp = codePoint(b, i);
         return cp < BMP.length ? BMP[cp] : Llama3CharacterClasses.of(cp);
     }
 
-    /** Tokenizer.pieceEnd restated on UTF-8. The caller has already handled contractions. */
+    // Qwen uses llama.cpp's collapsed Unicode classes and a single number per piece.
+    // Also called on validated, unpadded slices when missing bytes are explicitly skipped.
+    static int qwenEnd(byte[] b, int start, int n) {
+        if (b[start] == '\'' && start + 1 < n) {
+            int x = b[start + 1] | 32, y = start + 2 < n ? b[start + 2] | 32 : 0;
+            if (x == 's' || x == 't' || x == 'm' || x == 'd') return start + 2;
+            if (x == 'r' && y == 'e' || x == 'v' && y == 'e' || x == 'l' && y == 'l') return start + 3;
+        }
+        return generalEnd(b, start, n, true);
+    }
+
     private static int generalEnd(byte[] b, int start, int n) {
-        int kind = kindAt(b, start, n), end = start + width(codePoint(b, start)), after = kindAt(b, end, n);
+        return generalEnd(b, start, n, false);
+    }
+
+    /** Both families share the remaining rule order after contractions. */
+    private static int generalEnd(byte[] b, int start, int n, boolean qwen) {
+        int kind = kindAt(b, start, n, qwen), end = start + width(codePoint(b, start)), after = kindAt(b, end, n, qwen);
         boolean newline = b[start] == '\n' || b[start] == '\r';
         if (kind == LETTER || kind != NUMBER && !newline && after == LETTER) {
-            while (kindAt(b, end, n) == LETTER) end += width(codePoint(b, end));
+            while (kindAt(b, end, n, qwen) == LETTER) end += width(codePoint(b, end));
             return end;
         }
         if (kind == NUMBER) {
-            for (int count = 1; count < 3 && kindAt(b, end, n) == NUMBER; count++) end += width(codePoint(b, end));
+            if (qwen) return end;
+            for (int count = 1; count < 3 && kindAt(b, end, n, qwen) == NUMBER; count++) end += width(codePoint(b, end));
             return end;
         }
         if (kind == OTHER || b[start] == ' ' && after == OTHER) {
-            while (kindAt(b, end, n) == OTHER) end += width(codePoint(b, end));
+            while (kindAt(b, end, n, qwen) == OTHER) end += width(codePoint(b, end));
             while (end < n && (b[end] == '\n' || b[end] == '\r')) end++;
             return end;
         }
         int afterBreak = -1, last = start, count = 0;
         end = start;
-        while (kindAt(b, end, n) == SPACE) {
+        while (kindAt(b, end, n, qwen) == SPACE) {
             last = end;
             boolean breaks = b[end] == '\n' || b[end] == '\r';
             end += width(codePoint(b, end));
@@ -1139,7 +1164,12 @@ final class PackedEncoder {
             for (int id = 0; id < names.length; id++) {
                 byte[] bytes = pieces[id];
                 if (bytes.length <= SHORT) pieces[id] = null;
-                if (bytes.length == 0) continue;
+                // Qwen's </s> can be the result of a merge even when promoted to a
+                // control. Keep the merge ID without indexing it as ordinary text.
+                if (bytes.length == 0) {
+                    if (rules == QWEN2_RULES) ids.put(names[id], id);
+                    continue;
+                }
                 ids.put(names[id], id);
                 if (bytes.length == 1) single[bytes[0] & 255] = id;
                 byte[] padded = Arrays.copyOf(bytes, bytes.length + 16);
@@ -1180,8 +1210,8 @@ final class PackedEncoder {
                     throw new Unsupported("Merge order does not follow IDs");
                 }
                 last = order;
-                long key = (long) first << 17 | second;
-                place(key << 17 + TIE | order);
+                long key = (long) first << ID_BITS | second;
+                place(key << ORDER_BITS | order);
             }
             for (int pair = 0; pair < bytePairs.length; pair++) {
                 bytePairs[pair] = rank(single[pair >>> 8], single[pair & 255]);
@@ -1207,13 +1237,13 @@ final class PackedEncoder {
 
         /** Every pair has two possible places. Move entries between them until each has its own. */
         private void place(long entry) {
-            int slot = first(entry >>> 17 + TIE, pairShift);
+            int slot = first(entry >>> ORDER_BITS, pairShift);
             for (int moves = 0; moves < 1000; moves++) {
                 long other = pairs[slot];
                 pairs[slot] = entry;
                 if (other < 0) return;
                 entry = other;
-                long key = entry >>> 17 + TIE;
+                long key = entry >>> ORDER_BITS;
                 slot ^= first(key, pairShift) ^ second(key, pairShift);
             }
             throw new Unsupported("Merge table is too full");
@@ -1229,9 +1259,9 @@ final class PackedEncoder {
          * the pair. The other turns into all ones, so there is nothing to predict.
          */
         static int rank(long[] pairs, int shift, int left, int right) {
-            long key = (long) left << 17 | right;
+            long key = (long) left << ID_BITS | right;
             long a = pairs[first(key, shift)], b = pairs[second(key, shift)];
-            return (int) ((a | -(a >>> 17 + TIE ^ key) >> 63) & (b | -(b >>> 17 + TIE ^ key) >> 63)) & NONE;
+            return (int) ((a | -(a >>> ORDER_BITS ^ key) >> 63) & (b | -(b >>> ORDER_BITS ^ key) >> 63)) & NONE;
         }
     }
 }

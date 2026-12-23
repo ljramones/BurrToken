@@ -33,7 +33,7 @@ public final class CoverageReplay {
             case "smollm" -> 1834;
             default -> 0;
         };
-        boolean direct = List.of("llama-3.2", "gpt-2", "smollm").contains(name);
+        boolean direct = List.of("llama-3.2", "gpt-2", "smollm", "qwen2", "qwen3").contains(name);
         for (boolean parse : List.of(false, true)) {
             var options = new EncodeOptions(false, parse);
             if ((t.utf8Path(options) == Tokenizer.Utf8Path.DIRECT) != direct)
@@ -42,7 +42,39 @@ public final class CoverageReplay {
         System.out.println(name + " " + t.encoderPath() + " " + t.utf8Path(new EncodeOptions(false, false)));
         GemmaReplay.verify(dir, t, 4000, expectedRefusals != 0);
         if (direct) checkSlices(t);
+        if (name.equals("qwen2") || name.equals("qwen3")) checkWide(t);
         if (expectedRefusals != 0) checkStrict(t, dir, expectedRefusals);
+    }
+
+    /** Exercise every upper-range spelling that represents complete UTF-8, including
+     * when the piece is embedded in a larger word. A spelling can re-split into several IDs. */
+    private static void checkWide(Tokenizer t) {
+        int checked = 0, partial = 0;
+        var options = new EncodeOptions(false, false);
+        var kept = t.newEncoder(t.newWordTable(1));
+        var observed = new java.util.BitSet();
+        for (int id = 1 << 17; id < t.vocabularySize(); id++) {
+            byte[] piece = t.tokenBytes(id, true);
+            String text = new String(piece, UTF_8);
+            if (!Arrays.equals(piece, text.getBytes(UTF_8))) {
+                partial++;
+                continue;
+            }
+            for (String input : List.of(text, "a" + text + "z")) {
+                int[] expected = t.encodeReference(input, options);
+                for (int value : expected) if (value >= 1 << 17) observed.set(value);
+                byte[] bytes = input.getBytes(UTF_8);
+                if (!Arrays.equals(expected, kept.encodeUtf8(bytes, 0, bytes.length, options))
+                        || !Arrays.equals(expected, kept.encode(input, options))
+                        || expected.length != kept.countUtf8(bytes, 0, bytes.length, options))
+                    throw new AssertionError("Wide token mismatch at " + id);
+                checked++;
+            }
+        }
+        kept.clear();
+        if (observed.isEmpty()) throw new AssertionError("No wide IDs reached");
+        System.out.println("Wide comparisons=" + checked + " partial spellings=" + partial
+                + " distinct high IDs=" + observed.cardinality());
     }
 
     private static void checkSlices(Tokenizer t) throws Exception {

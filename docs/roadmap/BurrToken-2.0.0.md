@@ -10,7 +10,8 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | --- | --- | --- |
 | Llama 3.2 1B Q4_K_M | Default, pinned, fresh scalar and vector checks. Llama 3.1 8B Q4_K_M has the same tokenizer pin and historical native evidence. | Direct on the tested packed path |
 | GPT-2, SmolLM2 | Default. Both passed fresh scalar and vector checks. SmolLM2 uses a converted vocabulary fixture. | Direct on the tested packed paths |
-| Qwen2 fixture, Qwen3 0.6B Q8_0, gpt-oss 20B MXFP4 | Default, fresh native checks. The latter two have reference catalog pins. | Decode first |
+| Qwen2 fixture, Qwen3 0.6B Q8_0 | Default, fresh scalar and vector checks. Qwen3 has a reference catalog pin. | Direct on the tested packed paths |
+| gpt-oss 20B MXFP4 | Default, pinned, fresh native checks. | Decode first |
 | DeepSeek LLM, DeepSeek Coder, Qwen35, MPT, Refact, StarCoder | Experimental GGUF vocabulary fixtures, fresh native checks | Decode first |
 | Falcon | Experimental GGUF fixture. Native comparison requires explicit missing-byte skipping. | Decode first |
 | Earlier llama-bpe fixture | Experimental general encoder. The fixture lacks a required Llama 3.1 control. | Decode first |
@@ -21,6 +22,16 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | Hugging Face JSON | See the [configuration table](#automatic-file-and-directory-loading). Twelve development fixtures passed 7,500 inputs. Vendor files and converted tables are distinct evidence. | Packed Llama and GPT-2 may use direct input. Inspect the actual path for the supplied options. |
 
 Use `ModelCatalog.experimentalSurveyModels()` with names such as `ggml-vocab-qwen35` and revision `b12977`. The eight entries are tokenizer fixtures. The default GGUF loader remains unchanged. Unrecognized profiles, arbitrary normalizers, standalone SentencePiece model files and missing metadata have no automatic fallback. An unpinned definition can support a rule without verifying a model revision.
+
+### Packed Qwen2 and Qwen3 GGUF
+
+The default GGUF loader now selects packed scalar or vector execution and direct UTF-8 for eligible `qwen2` definitions. The Qwen2 vocabulary fixture and Qwen3 0.6B Q8_0 each have 151,936 entries. The packed merge table uses two 18-bit operands and a 25-bit order. A control such as `</s>` can be a merge target without becoming an ordinary whole-piece lookup. The splitting rules use a single Unicode number per piece and the pinned llama.cpp character classes.
+
+The tokenizer pin is unchanged. The packed encoder still requires reachable ordinary tokens, compatible merge order and a table that fits. Other layouts use the reference encoder. Qwen35 and the Hugging Face JSON variant have different splitting or normalization rules and stay on their existing paths. Do not infer a particular path from the model name. Check `encoderPath()` and `utf8Path(options)`.
+
+The [coverage replay](../../qualification/profiles/CoverageReplay.java) compared both packed modes against llama.cpp b12977 on 4,000 generated texts per vocabulary with control parsing off and on. Across the four Qwen runs, 32,000 ID sequences, 64,000 decodes and 6,184 UTF-8 slice checks passed. GPT-2, SmolLM2 and Llama 3.2 also passed in both modes with the widened layout.
+
+A separate Java reference check visited all 20,864 vocabulary entries at or above ID 131,072 per Qwen fixture. Each contained 20,769 complete UTF-8 spellings, tested alone and inside a larger word. The other 95 spellings per vocabulary could not form standalone UTF-8 inputs. All 166,152 comparisons across both modes and vocabularies matched. Re-encoding can split a spelling, so the check observed 19,677 distinct high IDs for Qwen2 and 19,393 for Qwen3. No throughput measurement was made.
 
 ### Direct GPT-2 and SmolLM2 input
 
@@ -469,7 +480,7 @@ The coverage audit above updates native reference results. Additional families, 
 
 ## Core contract
 
-BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Packed Llama, GPT-2 and SmolLM2 support direct bytes. Other profiles may use strict decoding until a direct path qualifies.
+BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Packed Llama, GPT-2, SmolLM2 and GGUF Qwen2 profiles support direct bytes. Other profiles may use strict decoding until a direct path qualifies.
 
 Aim to cover every model through verified tokenizer definitions. Track coverage by model revision, definition identity, rules, special IDs, options and reference implementation. The [current matrix](../../README.md#supported-tokenizer-families) defines the starting scope. Distinguish verified exact, supported rules with unverified model binding, unsupported rules and unavailable metadata. Expose the actual encoder path independently of correctness. Never guess a tokenizer from a model name.
 
