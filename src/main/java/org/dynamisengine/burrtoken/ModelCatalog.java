@@ -94,6 +94,10 @@ public final class ModelCatalog {
         entries = Map.copyOf(index);
     }
 
+    boolean containsDefinition(String id) {
+        return entries.values().stream().anyMatch(binding -> binding.definitionId().equals(id));
+    }
+
     private static void register(Map<Model, Binding> index, Model key, Binding binding) {
         if (index.putIfAbsent(key, binding) != null) throw new IllegalArgumentException("Duplicate model binding");
     }

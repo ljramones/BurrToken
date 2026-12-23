@@ -2,6 +2,28 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Load a tokenizer from a local GGUF
+
+With a local `Path file` and a method that can throw `IOException`, load once and reuse the tokenizer.
+
+```java
+var tokenizer = GgufTokenizer.load(file);
+byte[] bytes = "A quiet crossing.".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+int count = tokenizer.countUtf8(bytes, 0, bytes.length, new EncodeOptions(false, false));
+```
+
+- `load(file)` selects an established GPT-2, SmolLM, Qwen2, GPT-4o or Llama 3 byte-level profile from metadata. Use `load(file, expectedDefinitionId)` to require an independent schema-qualified pin. A successful parse alone gives no model provenance.
+- `loadExperimental(file)` accepts the cataloged definitions for Gemma 3, Gemma 4, LLaVA, Mistral Nemo, Mistral Small and the two BERT embedding models. It checks the definition against the experimental catalogs. The two embedding models share a tokenizer. Their weights remain distinct.
+- `loadExperimental(file, expectedDefinitionId)` uses the caller's trusted pin instead of the catalogs. This also supports the limited T5-format Unigram fixture below. Obtain pins independently of the file being checked. Keep using explicit definitions for Phi-3 and survey profiles.
+
+The [reader](../../src/main/java/org/dynamisengine/burrtoken/GgufMetadata.java) supports little-endian v2 and v3 with at most 65,536 metadata fields and a 128 MiB header and metadata budget. It skips unrelated fields, stops before tensor descriptors and closes the file. It never renders a template or runs a model. The pin covers the effective tokenizer definition only. Callers still control framing and special parsing.
+
+Use trusted local files. Unsupported layouts, nested arrays, unknown `tokenizer.ggml.*` fields, precompiled normalization maps and malformed metadata can raise `IOException`. Definition validation and pin checks retain the existing `TokenizerFailure` codes. No fallback guesses from filenames.
+
+### Loader verification
+
+The offline Java 25 build passed 82 tests. The three replay programs below independently build manual definitions, check identities and exercise the loaded tokenizers. Ten installed GGUF files and one invented Unigram fixture matched. Llama 3.2, Qwen3 and gpt-oss passed 60 planning cases in total. The other eight runs matched llama.cpp b13368 across 99,080 encodes and 198,160 one-shot decodes. These are shared development inputs with repeated option combinations. The packaged 1.1.0 consumer, scalar, vector, UTF-8 and count checks also passed. No performance measurement was made.
+
 ## Unigram and WordPiece development check
 
 The opt-in subword APIs share an immutable vocabulary trie and the existing strict String and UTF-8 entry points. Use the existing tokenizer for IDs, counts, streaming decode, incremental edits and budget planning. Text normalization can be irreversible. Alignment refuses non-reversible spans and synthetic prefixes.

@@ -50,6 +50,9 @@ public final class GemmaReplay {
         };
         var catalog = spm ? ModelCatalog.experimentalSentencePieceModels() : ModelCatalog.experimentalRankedModels();
         var tokenizer = catalog.resolve(model, () -> definition).requireMatch();
+        var loaded = GgufTokenizer.loadExperimental(Path.of(args[0]));
+        if (!loaded.definitionId().equals(tokenizer.definitionId())) throw new AssertionError("GGUF identity");
+        tokenizer = loaded;
         if (args.length == 3 && args[2].equals("generate")) {
             try (var writer = Files.newBufferedWriter(dir.resolve("input"), java.nio.file.StandardOpenOption.APPEND)) {
                 for (String example : List.of("", "<bos>", "<eos>", "<pad>", "<unk>", "<unused0>", "<end_of_turn>",

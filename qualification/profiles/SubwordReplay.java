@@ -35,6 +35,10 @@ public final class SubwordReplay {
                     (float[]) kv.get("ggml.scores"), bos, eos, unknown),
                     "burr.unigram.v1:c970a835660d7454b9442ec0f4ca2416bee1c0906dac0764cc6fddbd8e787959");
         }
+        var loaded = bert ? GgufTokenizer.loadExperimental(Path.of(args[0]))
+                : GgufTokenizer.loadExperimental(Path.of(args[0]), tokenizer.definitionId());
+        if (!loaded.definitionId().equals(tokenizer.definitionId())) throw new AssertionError("GGUF identity");
+        tokenizer = loaded;
         if (args.length == 3 && args[2].equals("generate")) {
             var random = new Random(7331);
             var parts = bert ? List.of("café", "ABC", "abc", "中", "👁", "[CLS]", "[SEP]", "[UNK]", " ",

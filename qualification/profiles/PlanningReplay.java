@@ -24,7 +24,8 @@ public final class PlanningReplay {
                 case "gpt-4o" -> new ModelCatalog.Model("gpt-oss-20b", "MXFP4");
                 default -> throw new IllegalArgumentException("Unexpected fixture");
             };
-            var t = ModelCatalog.referenceModels().resolve(model, () -> def).requireMatch();
+            var manual = ModelCatalog.referenceModels().resolve(model, () -> def).requireMatch();
+            var t = GgufTokenizer.load(Path.of(file), manual.definitionId());
             int cases = 0;
             for (String text : List.of("", " the", "🌊é東京", "A\r\nB", "<|endoftext|>", "<|eot_id|>",
                     "<|channel|>", "<|im_start|>", "1234567890", "abc".repeat(1500))) {
