@@ -119,6 +119,15 @@ final class GeneralEncoder {
         for (int i = 0; i < specials.length; i++) specialText[i] = tokens[specials[i]].getBytes(StandardCharsets.UTF_8);
     }
 
+    boolean supportsSessionPrefix(boolean parseSpecial) {
+        if (profile != Profile.JSON_GPT2 && !Profile.GENERAL.containsValue(profile)) return false;
+        for (int id : specials) {
+            if (!parseSpecial && types[id] != USER_DEFINED) continue;
+            if (tokens[id].indexOf(' ') >= 0 || tokens[id].indexOf('\n') >= 0) return false;
+        }
+        return true;
+    }
+
     private void applyGgufNames() {
         for (String[] group : NAMED) {
             var present = new ArrayList<Integer>();

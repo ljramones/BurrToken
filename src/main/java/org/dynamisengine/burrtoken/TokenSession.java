@@ -8,17 +8,23 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * Single-owner incremental encoder. Explicit caller-inserted IDs seal the preceding
- * text. Changes re-encode the open text, including cross-edit merges.
+ * text. Changes re-encode from a proven split boundary or the start of the open text.
  * Byte indexes are relative to the open text. Failed edits leave the session unchanged.
  */
 public final class TokenSession implements AutoCloseable {
     private final Tokenizer tokenizer;
     private final TokenEncoder encoder;
     private final EncodeOptions options;
+    private static final int WINDOW = 256;
+    private final boolean reuse;
+    private final EncodeOptions continuation;
+    private int prefixBytes, prefixCount;
     private int[] sealed = {};
     private int openCount;
     // Materialize only when IDs are requested. Count-only callers retain no ID array.
     private int[] openIds;
+    private int cachedBytes, cachedCount;
+    private boolean idsCurrent;
     private int length;
     private byte[] text = {}, pending = {};
     private boolean closed;
@@ -27,6 +33,8 @@ public final class TokenSession implements AutoCloseable {
         if (options.addBos() && tokenizer.bosTokenId() < 0) throw new IllegalArgumentException("Missing BOS");
         this.tokenizer = tokenizer;
         this.options = TokenAlignment.lossless(options);
+        reuse = tokenizer.supportsSessionPrefix(options.parseSpecial());
+        continuation = new EncodeOptions(false, options.parseSpecial());
         encoder = tokenizer.newEncoder();
         openCount = encoder.count("", options);
     }
@@ -47,12 +55,28 @@ public final class TokenSession implements AutoCloseable {
     }
 
     private EncodeOptions flags() {
-        return sealed.length == 0 ? options : new EncodeOptions(false, options.parseSpecial());
+        return sealed.length == 0 ? options : continuation;
     }
 
     private void copyOpen(int[] target) {
         if (openCount == 0) return;
-        if (openIds == null) openIds = encoder.encodeUtf8(text, 0, length, flags());
+        if (!idsCurrent) {
+            int[] suffix = encoder.encodeUtf8(text, cachedBytes, length - cachedBytes,
+                    cachedBytes == 0 ? flags() : continuation);
+            if (cachedCount == 0) {
+                openIds = suffix;
+            } else {
+                if (openIds.length < openCount) {
+                    int capacity = (int) Math.min(Integer.MAX_VALUE - 8L, openIds.length * 3L / 2);
+                    openIds = Arrays.copyOf(openIds, Math.max(openCount, capacity));
+                }
+                System.arraycopy(suffix, 0, openIds, cachedCount, suffix.length);
+            }
+            // Count-only edits can advance the checkpoint beyond the last materialized IDs.
+            cachedBytes = prefixBytes;
+            cachedCount = prefixCount;
+            idsCurrent = true;
+        }
         System.arraycopy(openIds, 0, target, sealed.length, openCount);
     }
 
@@ -86,7 +110,7 @@ public final class TokenSession implements AutoCloseable {
         System.arraycopy(text, 0, next, 0, start);
         System.arraycopy(input, offset, next, start, length);
         System.arraycopy(text, end, next, start + length, this.length - end);
-        update(next, next.length);
+        update(next, next.length, start);
         return count();
     }
 
@@ -94,10 +118,48 @@ public final class TokenSession implements AutoCloseable {
         return at < length && (text[at] & 192) == 128;
     }
 
-    private void update(byte[] next, int length) {
-        int n = encoder.countUtf8(next, 0, length, flags());
+    // The allowed pre-tokenizers cannot join an ASCII letter to a following space or LF.
+    // Keep the separator on the right, where it can bind to a new word or whitespace run.
+    // No active special contains either separator. Never assume a fixed BPE overlap.
+    private int checkpoint(byte[] next, int length, int base) {
+        if (!reuse || length - base <= WINDOW) return base;
+        int lower = Math.max(base + WINDOW, length - WINDOW);
+        for (int i = length - 1; i >= lower; i--) {
+            if (next[i] != ' ' && next[i] != '\n') continue;
+            int letter = next[i - 1] | 32;
+            if (letter >= 'a' && letter <= 'z') return i;
+        }
+        return base;
+    }
+
+    // Package-local for correctness checks of the reuse path.
+    int prefixBytes() { return prefixBytes; }
+
+    private void update(byte[] next, int length, int unchanged) {
+        // An edit at the separator itself can join the previously independent pieces.
+        int base = unchanged > prefixBytes ? prefixBytes : 0;
+        int cut = checkpoint(next, length, base);
+        int count = base == 0 ? 0 : prefixCount;
+        int n;
+        try {
+            if (cut > base) count = Math.addExact(count, encoder.countUtf8(next, base, cut - base,
+                    base == 0 ? flags() : continuation));
+            n = Math.addExact(count, encoder.countUtf8(next, cut, length - cut,
+                    cut == 0 ? flags() : continuation));
+        } catch (InvalidArgument failure) {
+            if (cut == 0) throw failure;
+            // Preserve whole-input error precedence and byte positions on the exceptional path.
+            n = encoder.countUtf8(next, 0, length, flags());
+            cut = count = base = 0;
+        }
         Math.addExact(sealed.length, n);
-        openIds = null;
+        if (base == 0) {
+            openIds = null;
+            cachedBytes = cachedCount = 0;
+        }
+        idsCurrent = false;
+        prefixBytes = cut;
+        prefixCount = count;
         text = next;
         this.length = length;
         openCount = n;
@@ -124,7 +186,7 @@ public final class TokenSession implements AutoCloseable {
             if (status.isUnderflow()) limit = tail.position();
         }
         // A chunk containing only part of the next scalar cannot change the committed text.
-        if (limit != this.length) update(next, limit);
+        if (limit != this.length) update(next, limit, this.length);
         pending = limit == used && pending.length == 0 ? pending : Arrays.copyOfRange(next, limit, used);
         return pending.length == 0;
     }
@@ -145,6 +207,8 @@ public final class TokenSession implements AutoCloseable {
         next[n] = id;
         sealed = next;
         openIds = null;
+        idsCurrent = false;
+        prefixBytes = prefixCount = cachedBytes = cachedCount = 0;
         openCount = length = 0;
         text = new byte[0];
     }

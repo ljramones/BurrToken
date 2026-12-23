@@ -127,6 +127,117 @@ class PlanningTest {
         }
     }
 
+    @Test void checkpointsFollowByteEditsAndNeverDuplicateBos() {
+        for (String rule : RULES) {
+            var t = Tokenizer.prepare(fixture(rule));
+            for (var options : List.of(PLAIN, new EncodeOptions(true, true))) {
+                try (var session = new TokenSession(t, options)) {
+                    String prefix = "🚀he".repeat(60);
+                    int at = prefix.getBytes(UTF_8).length;
+                    String text = prefix + " t";
+                    session.append(text);
+                    assertEquals(at, session.prefixBytes());
+                    assertArrayEquals(t.encode(text, options), session.ids());
+                    session.append("he");
+                    assertEquals(at, session.prefixBytes());
+                    assertArrayEquals(t.encode(prefix + " the", options), session.ids());
+                    session.replace(at + 1, at + 4, "<tool>he");
+                    assertArrayEquals(t.encode(prefix + " <tool>he", options), session.ids());
+                    session.replace(at, at + 1, "");
+                    assertEquals(0, session.prefixBytes());
+                    assertArrayEquals(t.encode(prefix + "<tool>he", options), session.ids());
+                    session.append("he".repeat(180) + "\n");
+                    assertTrue(session.prefixBytes() > at);
+                    session.replace(0, 4, "x");
+                    assertArrayEquals(t.encode("xhe" + "🚀he".repeat(59) + "<tool>he"
+                            + "he".repeat(180) + "\n", options), session.ids());
+                    session.insert(260);
+                    assertEquals(0, session.prefixBytes());
+                    int[] sealed = session.ids();
+                    session.append(prefix + " the");
+                    assertEquals(at, session.prefixBytes());
+                    assertArrayEquals(t.encode(prefix + " the", new EncodeOptions(false, options.parseSpecial())),
+                            Arrays.copyOfRange(session.ids(), sealed.length, session.count()));
+                }
+            }
+        }
+    }
+
+    @Test void cachedAndCountOnlyGrowthMatchFreshEncoding() {
+        var random = new Random(714);
+        var chunks = List.of(" the", "he\n", "é", "\r\n ", "oW", "'S", "🚀", "東京", "12",
+                "<|endof", "text|>", "<tool>", " the".repeat(78), "a".repeat(310));
+        for (String rule : RULES) {
+            var t = Tokenizer.prepare(fixture(rule));
+            var options = new EncodeOptions(true, true);
+            try (var session = new TokenSession(t, options)) {
+                String text = " the".repeat(100);
+                session.append(text);
+                int first = session.prefixBytes();
+                assertTrue(first > 0);
+                assertArrayEquals(t.encode(text, options), session.ids());
+                for (int i = 0; i < 48; i++) {
+                    String chunk = chunks.get(random.nextInt(chunks.size()));
+                    byte[] bytes = chunk.getBytes(UTF_8);
+                    int cut = random.nextInt(bytes.length + 1);
+                    session.feed(bytes, 0, cut, false);
+                    session.feed(bytes, cut, bytes.length - cut, true);
+                    text += chunk;
+                    int[] expected = t.encode(text, options);
+                    assertEquals(expected.length, session.count());
+                    if (i % 7 == 0) {
+                        assertArrayEquals(expected, session.ids());
+                        Arrays.fill(session.ids(), -1);
+                    }
+                }
+                assertTrue(session.prefixBytes() > first);
+                assertArrayEquals(t.encode(text, options), session.ids());
+            }
+        }
+    }
+
+    @Test void failedSuffixPreservesGlobalPositionAndPriorCheckpoint() {
+        var t = Tokenizer.prepare(ProfileTest.definition("qwen2", Map.of(), true));
+        try (var session = new TokenSession(t, PLAIN)) {
+            String text = "he ".repeat(140);
+            session.append(text);
+            int cut = session.prefixBytes();
+            assertTrue(cut > 0);
+            int[] ids = session.ids();
+            for (byte[] bad : List.of(new byte[]{4}, new byte[]{(byte) 0xff}, new byte[]{4, (byte) 0xff})) {
+                byte[] all = Arrays.copyOf(text.getBytes(UTF_8), text.length() + bad.length);
+                System.arraycopy(bad, 0, all, text.length(), bad.length);
+                var full = assertThrows(InvalidArgument.class, () -> t.countUtf8(all, 0, all.length, PLAIN));
+                var edit = assertThrows(InvalidArgument.class, () -> session.feed(bad, 0, bad.length, true));
+                assertEquals(full.code(), edit.code());
+                assertEquals(full.position(), edit.position());
+                assertEquals(full.unit(), edit.unit());
+                assertEquals(cut, session.prefixBytes());
+                assertArrayEquals(ids, session.ids());
+            }
+        }
+    }
+
+    @Test void aSpecialSpanningTheSeparatorDisablesReuseWhenActive() {
+        var d = fixture("gpt-2");
+        for (int special : List.of(260, 261)) {
+            var pieces = d.vocabulary();
+            pieces[special] = "a bc";
+            var t = Tokenizer.prepare(new TokenizerDefinition("gpt2", "gpt-2", Map.of(),
+                    pieces, d.tokenTypes(), d.merges(), d.bos(), d.eos()));
+            for (boolean parse : List.of(false, true)) {
+                var options = new EncodeOptions(false, parse);
+                try (var session = new TokenSession(t, options)) {
+                    String text = "he ".repeat(100) + "a b";
+                    session.append(text);
+                    assertEquals(parse || special == 261, session.prefixBytes() == 0);
+                    session.append("c");
+                    assertArrayEquals(t.encode(text + "c", options), session.ids());
+                }
+            }
+        }
+    }
+
     @Test void randomEditsMatchFreshEncoding() {
         var random = new Random(27);
         for (var rule : RULES) {

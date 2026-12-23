@@ -53,7 +53,32 @@ public final class PlanningReplay {
                     cases++;
                 }
             }
-            System.out.println(pre + " " + t.definitionId() + " cases=" + cases);
+            int updates = 0;
+            long reused = 0, total = 0;
+            for (boolean parse : List.of(false, true)) {
+                var options = new EncodeOptions(false, parse);
+                try (var session = new TokenSession(t, options)) {
+                    String text = "A quiet crossing. Next word ".repeat(40);
+                    session.append(text);
+                    if (session.prefixBytes() == 0) throw new AssertionError("checkpoint unavailable");
+                    if (!Arrays.equals(session.ids(), t.encode(text, options))) throw new AssertionError("initial");
+                    for (int i = 0; i < 12; i++) {
+                        for (String part : List.of(" the", "re", " 🌊é東京", "\r\n", "<|im_", "start|>",
+                                "<|eot_id|>", "<|channel|>", "123456", " more words ".repeat(25))) {
+                            reused += session.prefixBytes();
+                            text += part;
+                            total += text.getBytes(UTF_8).length;
+                            int[] expected = t.encode(text, options);
+                            if (session.append(part) != expected.length || !Arrays.equals(expected, session.ids()))
+                                throw new AssertionError("prefix reuse");
+                            updates++;
+                        }
+                    }
+                }
+            }
+            if (reused == 0 || reused >= total) throw new AssertionError("invalid prefix accounting");
+            System.out.println(pre + " " + t.definitionId() + " cases=" + cases + " updates=" + updates
+                    + " retainedPrefixBytes=" + reused + " fullBytes=" + total);
         }
     }
 }

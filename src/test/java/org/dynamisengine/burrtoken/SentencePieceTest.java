@@ -29,6 +29,17 @@ class SentencePieceTest {
         return TokenizerDefinition.experimentalSentencePiece(tokens, types, scores, 1, 2, prefix, stops);
     }
 
+    @Test void sentencePieceKeepsWholeRunNormalization() {
+        var t = Tokenizer.prepare(definition(true));
+        try (var session = new TokenSession(t, PLAIN)) {
+            String initial = "a ".repeat(175);
+            session.append(initial);
+            assertEquals(0, session.prefixBytes());
+            session.append("bc");
+            assertArrayEquals(t.encode(initial + "bc", PLAIN), session.ids());
+        }
+    }
+
     // Frozen with the vocabulary-only b13368 oracle and an invented prefix-enabled GGUF.
     @Test void scoredMergesPrefixAndOverlappingSpecials() {
         var t = Tokenizer.prepare(definition(true));

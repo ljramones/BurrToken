@@ -79,6 +79,11 @@ class TokenizerFilesTest {
             session.append("e");
             session.append("\u0301");
             assertArrayEquals(t.encode("é", PLAIN), session.ids());
+            String longText = "a ".repeat(150) + "e";
+            session.append(longText);
+            assertEquals(0, session.prefixBytes());
+            session.append("\u0301");
+            assertArrayEquals(t.encode("é" + longText + "\u0301", PLAIN), session.ids());
         }
     }
 

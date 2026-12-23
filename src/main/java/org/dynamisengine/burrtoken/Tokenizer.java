@@ -199,6 +199,16 @@ public final class Tokenizer {
         vocabulary = PackedEncoder.Vocabulary.of(tokens, merges, id -> tokenBytes(id, false));
     }
 
+    boolean supportsSessionPrefix(boolean parseSpecial) {
+        if (spm != null) return false;
+        if (general != null) return general.supportsSessionPrefix(parseSpecial);
+        if (parseSpecial) {
+            for (int id : controlTokenIds)
+                if (tokens[id].indexOf(' ') >= 0 || tokens[id].indexOf('\n') >= 0) return false;
+        }
+        return true;
+    }
+
     /** Whether decoding tidies spaces before punctuation. */
     boolean cleanSpaces() { return cleanSpaces; }
 
