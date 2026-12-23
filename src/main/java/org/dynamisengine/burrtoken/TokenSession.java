@@ -8,7 +8,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
  * Single-owner incremental encoder. Explicit caller-inserted IDs seal the preceding
- * text. Edits within the open text always re-encode it, including cross-edit merges.
+ * text. Changes re-encode the open text, including cross-edit merges.
  * Byte indexes are relative to the open text. Failed edits leave the session unchanged.
  */
 public final class TokenSession implements AutoCloseable {
@@ -17,6 +17,8 @@ public final class TokenSession implements AutoCloseable {
     private final EncodeOptions options;
     private int[] sealed = {};
     private int openCount;
+    // Materialize only when IDs are requested. Count-only callers retain no ID array.
+    private int[] openIds;
     private int length;
     private byte[] text = {}, pending = {};
     private boolean closed;
@@ -49,8 +51,9 @@ public final class TokenSession implements AutoCloseable {
     }
 
     private void copyOpen(int[] target) {
-        int[] open = encoder.encodeUtf8(text, 0, length, flags());
-        System.arraycopy(open, 0, target, sealed.length, openCount);
+        if (openCount == 0) return;
+        if (openIds == null) openIds = encoder.encodeUtf8(text, 0, length, flags());
+        System.arraycopy(openIds, 0, target, sealed.length, openCount);
     }
 
     public int append(String value) {
@@ -73,6 +76,12 @@ public final class TokenSession implements AutoCloseable {
         Objects.checkFromToIndex(start, end, this.length);
         Objects.checkFromIndexSize(offset, length, input.length);
         if (inside(start) || inside(end)) throw new IllegalArgumentException("Edit splits a scalar");
+        if (end - start == length && Arrays.equals(text, start, end, input, offset, offset + length))
+            return count();
+        if (start == this.length) {
+            feed(input, offset, length, true);
+            return count();
+        }
         byte[] next = new byte[Math.addExact(this.length - (end - start), length)];
         System.arraycopy(text, 0, next, 0, start);
         System.arraycopy(input, offset, next, start, length);
@@ -88,6 +97,7 @@ public final class TokenSession implements AutoCloseable {
     private void update(byte[] next, int length) {
         int n = encoder.countUtf8(next, 0, length, flags());
         Math.addExact(sealed.length, n);
+        openIds = null;
         text = next;
         this.length = length;
         openCount = n;
@@ -113,7 +123,8 @@ public final class TokenSession implements AutoCloseable {
             var status = UTF_8.newDecoder().decode(tail, CharBuffer.allocate(4), false);
             if (status.isUnderflow()) limit = tail.position();
         }
-        update(next, limit);
+        // A chunk containing only part of the next scalar cannot change the committed text.
+        if (limit != this.length) update(next, limit);
         pending = limit == used && pending.length == 0 ? pending : Arrays.copyOfRange(next, limit, used);
         return pending.length == 0;
     }
@@ -133,6 +144,7 @@ public final class TokenSession implements AutoCloseable {
         copyOpen(next);
         next[n] = id;
         sealed = next;
+        openIds = null;
         openCount = length = 0;
         text = new byte[0];
     }
@@ -141,6 +153,8 @@ public final class TokenSession implements AutoCloseable {
         closed = true;
         Arrays.fill(text, (byte) 0);
         Arrays.fill(sealed, 0);
+        if (openIds != null) Arrays.fill(openIds, 0);
+        openIds = null;
         discardPending();
         encoder.clear();
     }

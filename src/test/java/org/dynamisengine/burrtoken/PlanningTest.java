@@ -100,6 +100,33 @@ class PlanningTest {
         }
     }
 
+    @Test void repeatedReadsStayIndependentThroughNoOpsAndFailedEdits() {
+        try (var edit = new TokenSession(T, EncodeOptions.RAW)) {
+            edit.append("he");
+            int[] expected = T.encode("he", EncodeOptions.RAW);
+            int[] snapshot = edit.ids();
+            Arrays.fill(snapshot, -1);
+            byte[] unchanged = "!he!".getBytes(UTF_8);
+            edit.replaceUtf8(0, 2, unchanged, 1, 2);
+            assertArrayEquals(expected, edit.ids());
+            assertThrows(IllegalArgumentException.class, () ->
+                    edit.replaceUtf8(2, 2, new byte[]{(byte) 0xff}, 0, 1));
+            assertArrayEquals(expected, edit.ids());
+            byte[] rocket = "🚀".getBytes(UTF_8);
+            for (int i = 0; i < 3; i++) assertFalse(edit.feed(rocket, i, 1, false));
+            assertThrows(IllegalStateException.class, edit::ids);
+            assertTrue(edit.feed(rocket, 3, 1, true));
+            assertArrayEquals(T.encode("he🚀", EncodeOptions.RAW), edit.ids());
+            edit.replace(2, 6, "");
+            assertArrayEquals(expected, edit.ids());
+            edit.insert(260);
+            edit.replace(0, 0, "he");
+            assertArrayEquals(new int[]{260, 256, 260, 256}, edit.ids());
+            edit.replace(0, 2, "");
+            assertArrayEquals(new int[]{260, 256, 260}, edit.ids());
+        }
+    }
+
     @Test void randomEditsMatchFreshEncoding() {
         var random = new Random(27);
         for (var rule : RULES) {

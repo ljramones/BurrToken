@@ -30,6 +30,10 @@ Qwen and Tekken accept no normalization or a single NFC, NFD, NFKC or NFKD opera
 
 General JSON BPE treats only explicitly declared specials as controls. The GGUF rule that promotes certain token spellings would incorrectly promote an ordinary Qwen `</s>` vocabulary entry. The GPT-2 JSON profile now has a distinct identity from older development snapshots. Recheck its pin when upgrading. The Gemma JSON profile also has its own identity because merges can cross newlines.
 
+### Session and consumer checks
+
+The clean Java 25 session build passed 94 tests. The JSON replays below passed again. A separate local smoke check loaded the existing LiteraryNLP adapter classes with the snapshot. Eight invented inputs each matched the direct count API for Llama 3.2 and Qwen3. The adapter continued to refuse gpt-oss because it lacks a verified reference pair. Four public Tomoe raw token examples matched on the Llama definition. Tomoe pins its deployed jar by checksum. These checks leave both applications on their current versions. Adoption still requires consumer qualification and updated artifact pins. No speed measurement was taken.
+
 ### Offline JSON development replay
 
 The clean Java 25 build passed 93 tests. With a local Python installation of `tokenizers` 1.0.0, the [comparison](../../qualification/profiles/check-json.py) matched all 5,500 invented inputs for String IDs, UTF-8 IDs and both count paths. This includes 500 cases each for invented ByteLevel, WordPiece, Unigram, Tekken, Gemma and four Qwen normalization configurations, plus 1,000 for a local Llama 3 JSON. The fixtures share inputs.
@@ -194,7 +198,7 @@ Use `Part.utf8(label, bytes, offset, length)` for complete, strictly valid byte 
 
 ### Editing and offsets
 
-`TokenSession` is single-owner. Use try-with-resources. `feed` accepts arbitrary UTF-8 chunk boundaries. A false result requires more bytes or `discardPending()` before reading IDs or making edits. Finish with end=true, even for a zero-length final chunk. An invalid edit leaves prior state intact. Replace a half-open byte interval with `replace` or `replaceUtf8`. Undo an append by replacing its interval with empty text. An inserted trusted ID seals prior tokens. Only the open run is re-encoded on later edits. Tiny chunks on long unsealed runs can still cost quadratic time. Buffer chunks when possible. Closing clears current buffers without guaranteeing secure erasure of historical copies.
+`TokenSession` is single-owner. Use try-with-resources. `feed` accepts arbitrary UTF-8 chunk boundaries. A false result requires more bytes or `discardPending()` before reading IDs or making edits. Finish with end=true, even for a zero-length final chunk. An invalid edit leaves prior state intact. Replace a half-open byte interval with `replace` or `replaceUtf8`. Undo an append by replacing its interval with empty text. An inserted trusted ID seals prior tokens. Changes re-encode only the open run. Identical replacements and chunks containing only an incomplete scalar skip recounting. End insertions reuse the append buffer. Repeated `ids()` calls reuse a private copy of the open IDs until the next successful text change or seal. Each result is independent. Count-only calls do not populate this cache. Tiny chunks on long unsealed runs can still cost quadratic time. Buffer chunks when possible. Closing clears current buffers without guaranteeing secure erasure of historical copies.
 
 `TokenAlignment.ofUtf8` returns absolute half-open byte ranges in the backing array and slice-relative UTF-16 and scalar ranges. For String input use `of`. Character ranges include all intersecting scalars, so neighboring tokens can overlap in character coordinates. Inspect the partial flags before cutting text. Automatic BOS has a zero-length span. An explicitly parsed special consumes its actual spelling. Missing bytes, lossy options and non-reversible token mappings fail closed.
 
