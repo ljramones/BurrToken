@@ -39,6 +39,18 @@ public final class JsonReplay {
                 || !Arrays.equals(counts, batch.count(texts, options))
                 || !Arrays.equals(counts, batch.countUtf8(inputs, options)))
             throw new AssertionError("Batch mismatch");
+        var stream = batch.stream(127, 65536);
+        long delivered = stream.count(texts, options, (first, window) -> {
+            for (int i = 0; i < window.length; i++)
+                if (window[i] != counts[Math.toIntExact(first + i)]) throw new AssertionError("Stream count");
+            return true;
+        });
+        long encoded = stream.encodeUtf8(inputs, options, (first, window) -> {
+            for (int i = 0; i < window.length; i++)
+                if (!Arrays.equals(window[i], rows[Math.toIntExact(first + i)])) throw new AssertionError("Stream IDs");
+            return true;
+        });
+        if (delivered != n || encoded != n) throw new AssertionError("Stream length");
         System.out.println(t.definitionId() + " inputs=" + n);
     }
 }

@@ -2,6 +2,43 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Streaming a document collection
+
+Given a prepared `Tokenizer tokenizer` and a local `Path directory`, the following example reads up to 32 independent UTF-8 documents per window, each up to 1 MiB. The enclosing method can throw `IOException`. The source determines order. Directory enumeration has no guaranteed sort order.
+
+```java
+var options = new EncodeOptions(false, false);
+var stream = tokenizer.batch(2).stream(32, 1 << 20);
+try (var paths = java.nio.file.Files.newDirectoryStream(directory, "*.txt")) {
+    long delivered = stream.countFiles(paths, options, (first, counts) -> {
+        long tokens = java.util.Arrays.stream(counts).asLongStream().sum();
+        System.out.printf("First index %d, documents %d, tokens %d%n", first, counts.length, tokens);
+        return true;
+    });
+    System.out.println(delivered);
+}
+```
+
+[DocumentStream](../../src/main/java/org/dynamisengine/burrtoken/DocumentStream.java) accepts lazy iterables. Use `count` or `encode` for strings, `countUtf8` or `encodeUtf8` for byte arrays, `countSlices` or `encodeSlices` for byte ranges and `countFiles` or `encodeFiles` for paths. Every document has independent framing. Files are opened one at a time, read through EOF or one byte beyond the cap, and closed before delivery. Newlines and byte order marks remain input. Borrowed byte ranges and arrays are copied before requesting the next item. The caller closes the source iterable if needed.
+
+Each callback runs on the calling thread with a zero-based global index and an owned `int[]` of counts or `int[][]` of IDs. Return false to stop before the next source access. The method returns the number of delivered documents, including the last accepted window. Source and sink exceptions propagate. A tokenizer or size rejection raises `DocumentStream.Failure` with a long document index and the original code, unit and document-relative position when available. Earlier windows remain delivered. No results from the failed window reach the sink.
+
+Choose both positive limits to fit the workload. Their product bounds the logical UTF-8 payload per window. Allow additional space for Java strings, temporary file reads, arrays, token IDs, worker scratch space and anything the source or sink retains. The byte cap applies to each whole document. Oversized documents fail with `LIMIT_EXCEEDED`. There is no automatic splitting or truncation. For a single editable document see [TokenSession](#editing-and-offsets).
+
+### Offline bounded-memory check
+
+The clean Java 25 suite passed 110 tests. The [stream replay](../../qualification/profiles/StreamReplay.java) processed 8,192 invented 8 KiB documents (64 MiB total) with a 32 MiB Java heap, verified the counts and enforced a maximum of 32 outstanding documents. The JSON comparison checked streamed counts and IDs on 7,500 inputs. The planning replay checked both default and Vector API JVM configurations. These checks measure correctness and source read-ahead. They establish no throughput guarantee.
+
+After building, run from the repository root with JDK 25 and Python 3.
+
+```sh
+out=$(mktemp -d "${TMPDIR:-/tmp}/burrstream.XXXXXXXX")
+jar=target/burrtoken-2.0.0-SNAPSHOT.jar
+python3 -B qualification/profiles/json-fixtures.py "$out"
+javac -cp "$jar" -d "$out" qualification/profiles/StreamReplay.java
+java -Xmx32m -cp "${jar}:$out" org.dynamisengine.burrtoken.StreamReplay "$out/byte.json"
+```
+
 ## Independent document batches
 
 Given a prepared `Tokenizer tokenizer` and `import org.dynamisengine.burrtoken.*;`, use `tokenizer.batch()` for sequential work. Set a positive worker limit for parallel calls. Each document is independent and receives the supplied options, including any requested BOS. Order is preserved. For a single document arriving in chunks, use [TokenSession](#editing-and-offsets).

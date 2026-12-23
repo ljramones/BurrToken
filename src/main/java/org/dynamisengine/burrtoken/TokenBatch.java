@@ -26,6 +26,11 @@ public final class TokenBatch {
         this.parallelism = parallelism;
     }
 
+    /** Stream independent documents in bounded, ordered windows. Both limits must be positive. */
+    public DocumentStream stream(int maxDocuments, int maxDocumentBytes) {
+        return new DocumentStream(this, maxDocuments, maxDocumentBytes);
+    }
+
     /** A borrowed byte range. Positions in failures are relative to the start of the slice. */
     public record Utf8Slice(byte[] bytes, int offset, int length) {
         public Utf8Slice {

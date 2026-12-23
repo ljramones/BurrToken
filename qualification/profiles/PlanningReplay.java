@@ -63,6 +63,19 @@ public final class PlanningReplay {
                 var raw = batch.encodeUtf8(bytes, flagsForBatch);
                 var counts = batch.count(documents, flagsForBatch);
                 var rawCounts = batch.countUtf8(bytes, flagsForBatch);
+                var stream = batch.stream(4, 8192);
+                long delivered = stream.encode(documents, flagsForBatch, (first, window) -> {
+                    for (int i = 0; i < window.length; i++)
+                        if (!Arrays.equals(window[i], ids[(int) first + i])) throw new AssertionError("stream IDs");
+                    return true;
+                });
+                long counted = stream.countUtf8(bytes, flagsForBatch, (first, window) -> {
+                    for (int i = 0; i < window.length; i++)
+                        if (window[i] != counts[(int) first + i]) throw new AssertionError("stream counts");
+                    return true;
+                });
+                if (delivered != documents.size() || counted != documents.size())
+                    throw new AssertionError("stream length");
                 for (int i = 0; i < documents.size(); i++) {
                     int[] expected = t.encode(documents.get(i), flagsForBatch);
                     if (!Arrays.equals(ids[i], expected) || !Arrays.equals(raw[i], expected)
