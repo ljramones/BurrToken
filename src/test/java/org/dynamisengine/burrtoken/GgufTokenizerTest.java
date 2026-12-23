@@ -92,7 +92,10 @@ class GgufTokenizerTest {
             sparse.setLength(3L << 30);
         }
         assertEquals(pin, GgufTokenizer.load(path, pin).definitionId());
-        Files.delete(path);
+        assertEquals(pin, Tokenizer.load(path, pin).definitionId());
+        Files.move(path, dir.resolve("model.gguf"));
+        assertEquals(pin, Tokenizer.load(dir).definitionId());
+        Files.delete(dir.resolve("model.gguf"));
     }
 
     @Test void wrongPinAndUnknownProfileFail() throws IOException {
@@ -161,7 +164,7 @@ class GgufTokenizerTest {
                 .definitionId();
         assertThrows(IOException.class, () -> GgufTokenizer.load(file()));
         assertThrows(IOException.class, () -> GgufTokenizer.loadExperimental(file()));
-        var t = GgufTokenizer.loadExperimental(file(), pin);
+        var t = Tokenizer.loadExperimental(file(), pin);
         assertArrayEquals(new int[]{5}, t.encode("Hello", new EncodeOptions(false, false)));
         field("separator_token_id", 4).putInt(2);
         assertThrows(IOException.class, () -> GgufTokenizer.loadExperimental(file(), pin));

@@ -55,6 +55,26 @@ public final class Tokenizer {
     private final PackedEncoder.Vocabulary vocabulary;
     private final boolean vector;
 
+    /** Load established tokenizer profiles from a local file or unambiguous model directory. */
+    public static Tokenizer load(java.nio.file.Path path) throws java.io.IOException {
+        return TokenizerFiles.load(path, false, null);
+    }
+
+    /** As load(path), requiring an independently trusted definition identity. */
+    public static Tokenizer load(java.nio.file.Path path, String expectedDefinitionId) throws java.io.IOException {
+        return TokenizerFiles.load(path, false, Objects.requireNonNull(expectedDefinitionId));
+    }
+
+    /** Opt in to experimental JSON profiles or cataloged experimental GGUF definitions. */
+    public static Tokenizer loadExperimental(java.nio.file.Path path) throws java.io.IOException {
+        return TokenizerFiles.load(path, true, null);
+    }
+
+    /** Load an experimental profile using a trusted definition pin. */
+    public static Tokenizer loadExperimental(java.nio.file.Path path, String expectedDefinitionId) throws java.io.IOException {
+        return TokenizerFiles.load(path, true, Objects.requireNonNull(expectedDefinitionId));
+    }
+
     /** The loaded jar's manifest version. A loose class directory can have no version. */
     public static Optional<String> libraryVersion() {
         return Optional.ofNullable(Tokenizer.class.getPackage().getImplementationVersion());

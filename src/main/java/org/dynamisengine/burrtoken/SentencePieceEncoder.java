@@ -57,7 +57,7 @@ final class SentencePieceEncoder {
             }
         }
         if (definition.unknown() >= 0) {
-            segmenter = new SubwordSegmenter(tokens, types, scores, definition.unknown());
+            segmenter = new SubwordSegmenter(tokens, types, scores, definition.unknown(), definition.jsonSubword());
             longest = max;
             ranks = null;
             return;

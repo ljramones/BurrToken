@@ -2,6 +2,37 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Automatic file and directory loading
+
+Supply a local `Path` to a file or to a directory containing exactly one `tokenizer.json` or `*.gguf` candidate. Discovery is nonrecursive. Ambiguous directories require an explicit file. GGUF magic selects the binary reader. Other files must parse as strict UTF-8 tokenizer JSON. No runtime dependencies, network resolution, model execution or configuration sidecars are involved.
+
+```java
+var tokenizer = Tokenizer.load(java.nio.file.Path.of("model-directory"));
+int[] ids = tokenizer.encode("A quiet crossing.", new EncodeOptions(false, true));
+```
+
+Use `Tokenizer.load(path, expectedDefinitionId)` to enforce a trusted tokenizer pin. Use `Tokenizer.loadExperimental(path)` or its pinned overload for the experimental families. Experimental GGUF still requires a catalog match or a caller pin. Experimental JSON requires explicit opt-in and accepts matching pipeline shapes without a catalog pin. Prefer the pinned overload when deploying. JSON import supports the following limited profiles.
+
+| Profile | Required configuration |
+| --- | --- |
+| Byte-level BPE | GPT-2 ByteLevel with regex and no added space prefix, or the exact Llama 3 split sequence with whole-word lookup. String and pair merge formats are accepted. |
+| Experimental WordPiece | Uncased BERT with accent stripping, Chinese splitting, `##` continuations, 100-character limit and explicit PAD, UNK, CLS and SEP controls. |
+| Experimental Unigram | Metaspace with U+2581, always prepend, split enabled, an unknown ID and explicit end control. Repeated spaces are preserved. |
+
+Use trusted local files. JSON input is limited to 64 MiB, 32 nesting levels, four million values and 4,096 added tokens. The reader rejects duplicate keys, invalid UTF-8, unsupported pipelines, non-special additions, trimming rules, active padding or truncation and byte fallback. It never compiles file-supplied regexes. Supported added tokens must be literal, unnormalized specials. See the [profile checks](../../src/main/java/org/dynamisengine/burrtoken/HuggingFaceDefinition.java) for exact constraints.
+
+BurrToken keeps its own raw encoding, normalization and decoding contract. Pass `parseSpecial=true` for literal controls. Use `addBos` explicitly and append any required SEP or EOS yourself. Templates do not execute, pair processing and chat rendering are outside the loader. Llama uses begin-of-text and end-of-text controls. A GGUF configured for end-of-turn can have a different pin. GPT-2 uses end-of-text for both controls when present. Requesting BOS without a defined ID fails. WordPiece and Unigram JSON have separate identity schemas. Unicode edge cases, unknown pieces, overlapping controls and decoded spacing may differ from Hugging Face.
+
+### Offline JSON development replay
+
+The clean Java 25 build passed 89 tests. With a local Python installation of `tokenizers` 1.0.0, the [comparison](../../qualification/profiles/check-json.py) matched all 2,500 invented inputs for String IDs, UTF-8 IDs and both count paths. This includes 500 cases each for invented ByteLevel, WordPiece and Unigram definitions and 1,000 for a local Llama 3 JSON. The comparison disables automatic framing. It covers neither general Hugging Face equivalence nor performance.
+
+After the offline build, run the following with the optional local Llama file. Omit the last argument to run just the invented fixtures.
+
+```sh
+python3 -B qualification/profiles/check-json.py "$LLAMA_TOKENIZER_JSON"
+```
+
 ## Load a tokenizer from a local GGUF
 
 With a local `Path file` and a method that can throw `IOException`, load once and reuse the tokenizer.

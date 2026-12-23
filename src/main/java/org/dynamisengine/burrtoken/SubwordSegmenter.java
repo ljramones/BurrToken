@@ -23,9 +23,11 @@ final class SubwordSegmenter {
     private final Node root = new Node();
     private final float[] scores;
     private final int unknown;
+    private final boolean json;
     private final double penalty;
 
-    SubwordSegmenter(String[] tokens, int[] types, float[] scores, int unknown) {
+    SubwordSegmenter(String[] tokens, int[] types, float[] scores, int unknown, boolean json) {
+        this.json = json;
         this.scores = scores;
         this.unknown = unknown;
         double minimum = Double.POSITIVE_INFINITY;
@@ -48,7 +50,17 @@ final class SubwordSegmenter {
 
     void encode(String text, SentencePieceEncoder.Output out) {
         if (scores == null) wordPiece(text, out);
-        else unigram(text, out);
+        else if (json) {
+            // Metaspace with prepend_scheme=always and split=true. Preserve every space.
+            String marked = text.replace(' ', '▁');
+            if (!marked.isEmpty() && marked.charAt(0) != '▁') marked = "▁" + marked;
+            for (int start = 0; start < marked.length();) {
+                int next = marked.indexOf('▁', start + 1);
+                if (next < 0) next = marked.length();
+                segment(marked.substring(start, next), out);
+                start = next;
+            }
+        } else unigram(text, out);
     }
 
     private void unigram(String text, SentencePieceEncoder.Output out) {
@@ -64,6 +76,10 @@ final class SubwordSegmenter {
                 space = false;
             }
         }
+        segment(normalized, out);
+    }
+
+    private void segment(CharSequence normalized, SentencePieceEncoder.Output out) {
         int n = normalized.length();
         if (n == 0) return;
         double[] best = new double[n + 1];
@@ -71,7 +87,7 @@ final class SubwordSegmenter {
         best[0] = 0;
         int[] previous = new int[n + 1], piece = new int[n + 1];
         for (int start = 0; start < n;) {
-            int next = start + Character.charCount(normalized.codePointAt(start));
+            int next = start + Character.charCount(Character.codePointAt(normalized, start));
             boolean single = false;
             Node node = root;
             for (int end = start; end < n;) {
@@ -144,6 +160,11 @@ final class SubwordSegmenter {
     }
 
     private void emitWord(StringBuilder word, SentencePieceEncoder.Output out) {
+        if (json && word.codePointCount(0, word.length()) > 100) {
+            out.add(unknown);
+            word.setLength(0);
+            return;
+        }
         int mark = out.size;
         for (int start = 0; start < word.length();) {
             Node node = start == 0 ? root.get('▁') : root;

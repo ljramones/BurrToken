@@ -43,6 +43,7 @@ public final class TokenizerDefinition {
     public static final String WORDPIECE_SCHEMA = "burr.bert-wordpiece.v1";
     private final int unknown;
     private final boolean phi3;
+    private final boolean jsonSubword;
     private final float[] scores;
     private final int[] stops;
     private final String[] vocabulary;
@@ -76,6 +77,7 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
+        jsonSubword = false;
         unknown = -1;
         phi3 = false;
         scores = null;
@@ -143,6 +145,7 @@ public final class TokenizerDefinition {
     private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, String[] rawMerges, int bos, int eos,
                                 boolean prefix, boolean phi3, int[] stops) {
         unknown = -1;
+        jsonSubword = false;
         this.phi3 = phi3;
         if (vocabulary == null || types == null || (scores == null && rawMerges == null) || stops == null ||
                 vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
@@ -190,6 +193,12 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String[] pieces, int[] types, float[] scores,
                                 int bos, int eos, int unknown, int padding) {
+        this(pieces, types, scores, bos, eos, unknown, padding, false);
+    }
+
+    TokenizerDefinition(String[] pieces, int[] types, float[] scores,
+                        int bos, int eos, int unknown, int padding, boolean jsonSubword) {
+        this.jsonSubword = jsonSubword;
         if (pieces == null || types == null || pieces.length == 0 || pieces.length > MAX_VOCABULARY ||
                 pieces.length != types.length || (scores != null && scores.length != pieces.length) ||
                 unknown < 0 || unknown >= types.length || bos < -1 || bos >= types.length ||
@@ -217,6 +226,7 @@ public final class TokenizerDefinition {
     }
 
     int unknown() { return unknown; }
+    boolean jsonSubword() { return jsonSubword; }
     boolean wordPiece() { return unknown >= 0 && scores == null; }
     boolean unigram() { return unknown >= 0 && scores != null; }
     boolean sentencePiece() { return stops != null; }
@@ -255,6 +265,7 @@ public final class TokenizerDefinition {
     int eos() { return eos; }
     Profile profile() { return profile; }
     String schema() {
+        if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v1" : "burr.hf-unigram.v1";
         if (wordPiece()) return WORDPIECE_SCHEMA;
         if (unigram()) return UNIGRAM_SCHEMA;
         if (phi3) return "burr.phi3-spm.v1";
