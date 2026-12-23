@@ -111,6 +111,36 @@ public final class PlanningReplay {
             } finally {
                 encoder.clear();
             }
+            var source = new ContextAssembler.Source("invented", passage);
+            var contextOptions = new EncodeOptions(false, false);
+            var ranges = t.chunker(40, 12, TokenChunker.Boundary.PARAGRAPH, contextOptions).split(passage);
+            var evidence = new ArrayList<ContextAssembler.Evidence>();
+            var separate = new StringBuilder("Use cited evidence.");
+            for (int i = 0; i < Math.min(5, ranges.size()); i++) {
+                var range = ranges.get(i);
+                String label = "S" + i;
+                evidence.add(source.chunk(new EvidencePlanner.Group(label, i + 1, i == 0, List.of()), range));
+                separate.append("\n\n[").append(label).append("] ")
+                        .append(passage, range.utf16Start(), range.utf16End());
+            }
+            var full = ContextAssembler.assemble(t, new Prompt.Budget(4096, 128), "Use cited evidence.",
+                    "Where?", evidence, false, EvidencePlanner.Strategy.EXACT);
+            int before = t.count(separate.append("\n\nWhere?").toString(), contextOptions);
+            int after = full.plan().report().total();
+            if (full.citations().size() != evidence.size() || after >= before)
+                throw new AssertionError("expected shared source text");
+            for (var strategy : EvidencePlanner.Strategy.values()) {
+                var result = ContextAssembler.assemble(t, new Prompt.Budget(after + 31, 32), "Use cited evidence.",
+                        "Where?", evidence, false, strategy);
+                if (result.plan().omitted().isEmpty() || !result.plan().selected().contains("S0")
+                        || t.encode(result.text(), contextOptions).length > after - 1)
+                    throw new AssertionError("reserved context");
+                for (var c : result.citations())
+                    if (!passage.substring(c.sourceStart(), c.sourceEnd())
+                            .equals(result.text().substring(c.promptStart(), c.promptEnd())))
+                        throw new AssertionError("citation fidelity");
+            }
+            System.out.println(pre + " separateTokens=" + before + " assembledTokens=" + after);
             int updates = 0;
             long reused = 0, total = 0;
             for (boolean parse : List.of(false, true)) {

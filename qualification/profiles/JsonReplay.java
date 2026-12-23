@@ -73,6 +73,16 @@ public final class JsonReplay {
         } finally {
             encoder.clear();
         }
+        var source = new ContextAssembler.Source("demo", "A café. A crossing. 東京");
+        var result = ContextAssembler.assemble(t, new Prompt.Budget(256, 32), "Use evidence.", "Where?",
+                java.util.List.of(new ContextAssembler.Evidence(
+                                new EvidencePlanner.Group("a", 1, true, java.util.List.of()), source, 0, 12),
+                        new ContextAssembler.Evidence(
+                                new EvidencePlanner.Group("b", 3, false, java.util.List.of("a")), source, 8,
+                                source.text().length())), false, EvidencePlanner.Strategy.EXACT);
+        if (!result.text().equals("Use evidence.\n\n[a][b] " + source.text() + "\n\nWhere?")
+                || result.citations().size() != 2 || result.plan().report().remaining() < 0)
+            throw new AssertionError("context");
         System.out.println(t.definitionId() + " inputs=" + n + " chunkCases=" + checked);
     }
 }

@@ -2,6 +2,26 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Cited context assembly
+
+Use `ContextAssembler` when the caller has already retrieved and authorized evidence. This example reserves 64 of 256 tokens for generation. The instructions, question and F1 are mandatory. Assembly fails if these exceed the remaining 192 tokens.
+
+```java
+var source = new ContextAssembler.Source("log-r1", "The ferry arrived on Monday.");
+var evidence = source.whole(new EvidencePlanner.Group("F1", 5, true, List.of()));
+var result = ContextAssembler.assemble(tokenizer, new Prompt.Budget(256, 64),
+        "Use the cited evidence.", "When did it arrive?", List.of(evidence),
+        false, EvidencePlanner.Strategy.EXACT);
+```
+
+Read the raw prompt from `result.text()`, the verified token count from `result.plan().report().total()` and omissions from `result.plan().omitted()`. The assembler checks the complete encoding against the planned IDs and budget, including optional BOS. Literal control parsing stays off. Account separately for external chat wrappers or use a custom `EvidencePlanner` renderer that includes them.
+
+- Give each document revision a unique key. Pass chunks from that exact text to `source.chunk(group, chunk)`. Offsets alone cannot establish origin. Each citation label must match `[A-Za-z0-9._:-]+`. Duplicate labels, duplicate ranges and conflicting texts for a revision are rejected.
+- Utilities and dependencies govern selection. Exact search permits up to 16 optional groups after mandatory dependencies. Input order governs presentation. Consecutive selected ranges that overlap or touch within a revision share one block, with labels such as `[F1][F2]` before the excerpt. The assembler never inserts intervening unselected text.
+- Use `result.citations()` to map each label to its revision and exact half-open UTF-16 ranges in the source and prompt. Marginal costs are per block under the first label. Keep prompts and citation metadata private. Authorization and validation of any model response remain caller responsibilities.
+
+On the invented overlapping excerpts in `PlanningReplay`, separate blocks versus shared blocks used 196 versus 144 tokens on Llama 3.2, 201 versus 149 on Qwen3 and 196 versus 144 on gpt-oss. All labels were retained. This measures input size for one fixture. Savings depend on overlap and encoding.
+
 ## Token-aware document chunking
 
 Given a prepared `Tokenizer tokenizer`, a `String source` and `import org.dynamisengine.burrtoken.*;`, create independently encodable passages with up to 256 tokens each and up to 32 tokens of shared text.
