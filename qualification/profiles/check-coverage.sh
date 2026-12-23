@@ -14,8 +14,16 @@ for tool in any attr dec pieces; do
 done
 javac -cp "$jar" -d "$dir" "$src/ProfileCheck.java" "$src/GemmaReplay.java" "$src/CoverageReplay.java"
 python3 -B "$src/corpus.py" /dev/null /dev/null "$dir/input"
-for name in deepseek-llm deepseek-coder qwen35 mpt refact falcon starcoder llama-bpe gpt-2 qwen2 llama-3.2 qwen3 gpt-oss; do
+set -- deepseek-llm deepseek-coder qwen35 mpt refact falcon starcoder llama-bpe gpt-2 qwen2 llama-3.2 qwen3 gpt-oss
+if [ -n "${SMOLLM_JSON:-}" ]; then
+    python3 -B "$src/smollm_fixture.py" "$SMOLLM_JSON" "$dir/smollm.gguf"
+    set -- "$@" smollm
+else
+    echo "SmolLM2 omitted. Set SMOLLM_JSON to include the pinned vocabulary." >&2
+fi
+for name do
     case "$name" in
+        smollm) model="$dir/smollm.gguf" ;;
         llama-3.2) model=${LLAMA32:?supply Llama 3.2 GGUF} ;;
         qwen3) model=${QWEN3:?supply Qwen3 GGUF} ;;
         gpt-oss) model=${GPT_OSS:?supply gpt-oss GGUF} ;;

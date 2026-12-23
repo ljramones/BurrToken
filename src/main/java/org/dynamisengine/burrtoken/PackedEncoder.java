@@ -824,7 +824,8 @@ final class PackedEncoder {
      * keeping what no rule matches as a piece of its own, as llama.cpp does. With {@code digitsAlone} every digit is first
      * cut out on its own, so no piece reaches past one, and white space before a digit ends as text does.
      */
-    private static int gptEnd(byte[] b, int p, int n, boolean digitsAlone) {
+    // Also used by the direct missing-byte path on already validated, unpadded slices.
+    static int gptEnd(byte[] b, int p, int n, boolean digitsAlone) {
         if (b[p] == '\'' && p + 1 < n) {
             int x = b[p + 1], y = p + 2 < n ? b[p + 2] : 0;
             if (x == 's' || x == 't' || x == 'm' || x == 'd') return p + 2;

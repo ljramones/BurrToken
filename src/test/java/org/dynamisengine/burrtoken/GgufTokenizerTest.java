@@ -113,11 +113,11 @@ class GgufTokenizerTest {
         }
     }
 
-    @Test void packedMergesDoNotImplyDirectByteInput() {
+    @Test void packedGptUsesDirectByteInput() {
         var tokenizer = Tokenizer.prepare(ProfileTest.definition("gpt-2", Map.of(), false));
         assertNotEquals(Tokenizer.EncoderPath.REFERENCE, tokenizer.encoderPath());
         for (boolean parse : List.of(false, true))
-            assertEquals(Tokenizer.Utf8Path.DECODE_TO_STRING, tokenizer.utf8Path(new EncodeOptions(false, parse)));
+            assertEquals(Tokenizer.Utf8Path.DIRECT, tokenizer.utf8Path(new EncodeOptions(false, parse)));
     }
 
     @Test void stopsAfterMetadataAndClosesFile() throws IOException {

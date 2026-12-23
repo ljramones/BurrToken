@@ -9,7 +9,7 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | Vocabulary or rules | Loading and evidence | UTF-8 input |
 | --- | --- | --- |
 | Llama 3.2 1B Q4_K_M | Default, pinned, fresh scalar and vector checks. Llama 3.1 8B Q4_K_M has the same tokenizer pin and historical native evidence. | Direct on the tested packed path |
-| GPT-2, SmolLM2 | Default. GPT-2 passed fresh scalar and vector checks. SmolLM2 has historical native evidence. | Decode first, even with packed merges |
+| GPT-2, SmolLM2 | Default. Both passed fresh scalar and vector checks. SmolLM2 uses a converted vocabulary fixture. | Direct on the tested packed paths |
 | Qwen2 fixture, Qwen3 0.6B Q8_0, gpt-oss 20B MXFP4 | Default, fresh native checks. The latter two have reference catalog pins. | Decode first |
 | DeepSeek LLM, DeepSeek Coder, Qwen35, MPT, Refact, StarCoder | Experimental GGUF vocabulary fixtures, fresh native checks | Decode first |
 | Falcon | Experimental GGUF fixture. Native comparison requires explicit missing-byte skipping. | Decode first |
@@ -18,25 +18,35 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | mxbai-embed-large and nomic-embed-text | Experimental GGUF WordPiece. Two files share one definition. Fresh native checks. | Decode first |
 | T5-style Unigram | Experimental, invented 23-piece fixture with independent pin only | Decode first |
 | Phi-3 and Command-R | Explicit definitions with invented tests. No real revision qualified. The Command-R GGUF includes normal pieces outside the byte alphabet and remains refused. | Decode first for accepted definitions |
-| Hugging Face JSON | See the [configuration table](#automatic-file-and-directory-loading). Twelve development fixtures passed 7,500 inputs. Vendor files and converted tables are distinct evidence. | Packed Llama may use direct input. Inspect the actual path for the supplied options. |
+| Hugging Face JSON | See the [configuration table](#automatic-file-and-directory-loading). Twelve development fixtures passed 7,500 inputs. Vendor files and converted tables are distinct evidence. | Packed Llama and GPT-2 may use direct input. Inspect the actual path for the supplied options. |
 
 Use `ModelCatalog.experimentalSurveyModels()` with names such as `ggml-vocab-qwen35` and revision `b12977`. The eight entries are tokenizer fixtures. The default GGUF loader remains unchanged. Unrecognized profiles, arbitrary normalizers, standalone SentencePiece model files and missing metadata have no automatic fallback. An unpinned definition can support a rule without verifying a model revision.
+
+### Direct GPT-2 and SmolLM2 input
+
+The packed GPT-2 and SmolLM2 encoders validate and process UTF-8 slices without constructing a String. This applies to both `Tokenizer` and reusable `TokenEncoder` calls for IDs and counts. A definition that fails packed eligibility still uses strict decoding. Inspect `tokenizer.utf8Path(options)` for the prepared definition.
+
+Special spellings retain global longest-first priority and vocabulary-ID tie order. User-defined tokens remain active with control parsing disabled. An unrepresentable byte reports the start of its scalar relative to the slice. Malformed UTF-8 takes precedence. Explicit missing-byte skipping uses byte-level reference merges on affected fragments so dropped bytes cannot join previously separated pieces.
+
+The [fixture builder](../../qualification/profiles/smollm_fixture.py) checks a pinned local SmolLM2-135M tokenizer JSON and writes a temporary vocabulary-only GGUF for the b12977 comparison. This tests the GGUF rules and does not add automatic loading of the original JSON configuration. No model download or weights are needed for this conversion.
+
+The two direct paths matched llama.cpp on 32,000 ID sequences and 64,000 decodes across scalar and vector JVMs. Each of the four runs also checked 1,546 UTF-8 slices on a reusable encoder with a shared word table. The suite includes invalid ranges, malformed sequences and recovery. The Java tests compare both families against the independent String reference on 600 generated slices, including overlapping specials and missing bytes. No throughput change has been measured.
 
 ### Native reference results
 
 | llama.cpp build | Fixture runs | ID sequences | Decodes | Token piece comparisons |
 | --- | ---: | ---: | ---: | ---: |
-| b12977, 1579b0254527 | 13 | 104,000 | 208,000 | 2,624,290 |
+| b12977, 1579b0254527 | 14 | 112,000 | 224,000 | 2,722,594 |
 | b13368, 7b923e60a | 8 | 99,080 | 198,160 | 1,758,998 |
-| Total | 21 | 203,080 | 406,160 | 4,383,288 |
+| Total | 22 | 211,080 | 422,160 | 4,481,592 |
 
-All comparisons matched. Each ID sequence also passed UTF-8 and count checks. Decodes passed streaming checks. Every vocabulary entry passed end-of-generation comparison. Totals exclude 16,000 additional ID sequences repeated with the Vector API for GPT-2 and Llama 3.2. The checks disable automatic BOS, exercise special parsing and rendering both ways and use generated inputs. No timing or inference is involved.
+All comparisons matched. Each ID sequence also passed UTF-8 and count checks. Decodes passed streaming checks. Every vocabulary entry passed end-of-generation comparison. These cumulative coverage totals count each fixture once. They exclude repeat runs with the Vector API. The checks disable automatic BOS, exercise special parsing and rendering both ways and use generated inputs. No timing or inference is involved.
 
-Falcon rejected 3,076 of 8,000 input and parsing combinations in strict mode, consistently across String and UTF-8. The native comparison explicitly used `skipMissingBytes=true` for Falcon only. Skipping loses information. Keep strict mode for evidence and accounting.
+Falcon rejected 3,076 of 8,000 input and parsing combinations in strict mode, consistently across String and UTF-8. SmolLM2 rejected 1,834 of 8,000. The native comparison explicitly used `skipMissingBytes=true` for these two vocabularies. Skipping loses information. Keep strict mode for evidence and accounting.
 
-After an offline build, point `LLAMA_SOURCE` to the built b12977 checkout and `LLAMA32`, `QWEN3` and `GPT_OSS` to the three pinned local files. Run the [13-fixture replay](../../qualification/profiles/check-coverage.sh) with `sh qualification/profiles/check-coverage.sh`. It checks the source commit and expects its matching libraries under `build/bin`. The b13368 runs use the [existing native replay](../../qualification/profiles/check-gemma.sh) with the options documented below.
+After an offline build, point `LLAMA_SOURCE` to the built b12977 checkout and `LLAMA32`, `QWEN3` and `GPT_OSS` to the three pinned local files. Set `SMOLLM_JSON` to the pinned local SmolLM2-135M tokenizer JSON to include its fixture. Run the [coverage replay](../../qualification/profiles/check-coverage.sh) with `sh qualification/profiles/check-coverage.sh`. It checks the source commit and expects its matching libraries under `build/bin`. The b13368 runs use the [existing native replay](../../qualification/profiles/check-gemma.sh) with the options documented below.
 
-Release qualification still needs fresh SmolLM2 and separate Llama 3.1 file checks. Standalone Llama 2, the real Phi-3 and Command-R vocabularies, and unrestricted vendor JSON layouts remain outside the verified scope.
+Release qualification still needs a fresh separate Llama 3.1 file check. Standalone Llama 2, the real Phi-3 and Command-R vocabularies, and unrestricted vendor JSON layouts remain outside the verified scope.
 
 ## Compare the same evidence across models
 
@@ -459,7 +469,7 @@ The coverage audit above updates native reference results. Additional families, 
 
 ## Core contract
 
-BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Llama supports direct bytes today. Other profiles may use strict decoding until a direct path qualifies.
+BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Packed Llama, GPT-2 and SmolLM2 support direct bytes. Other profiles may use strict decoding until a direct path qualifies.
 
 Aim to cover every model through verified tokenizer definitions. Track coverage by model revision, definition identity, rules, special IDs, options and reference implementation. The [current matrix](../../README.md#supported-tokenizer-families) defines the starting scope. Distinguish verified exact, supported rules with unverified model binding, unsupported rules and unavailable metadata. Expose the actual encoder path independently of correctness. Never guess a tokenizer from a model name.
 

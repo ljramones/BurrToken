@@ -253,6 +253,94 @@ final class GeneralEncoder {
         return out;
     }
 
+    /** Packed GPT-2 and SmolLM2. Match specials by priority across the entire slice,
+     * including user-defined tokens when control parsing is off. A valid UTF-8 spelling
+     * cannot start at a continuation byte or end inside a valid scalar. */
+    void encodeUtf8(PackedEncoder packed, byte[] input, int offset, int length, int bos, EncodeOptions options) {
+        packed.begin();
+        int end = offset + length;
+        // Malformed input takes precedence over missing BOS or an unrepresentable byte.
+        // Ordinary complete slices are validated while the packed encoder consumes them.
+        boolean missing = anyMissing && firstMissing(input, offset, end) < end;
+        if (missing || options.addBos() && bos < 0) {
+            int n = packed.loadUtf8(input, offset, length);
+            if (n < 0) Tokenizer.malformedAt(-1 - n, offset);
+            if (options.addBos() && bos < 0) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing BOS");
+        }
+        if (options.addBos()) packed.append(bos);
+        var fragments = splitSpecials(input, offset, end, options.parseSpecial());
+        if (fragments == null) {
+            ordinaryUtf8(packed, input, offset, offset, end, missing, options.skipMissingBytes());
+            return;
+        }
+        for (int[] f : fragments) {
+            if (f[2] >= 0) packed.append(f[2]);
+            else ordinaryUtf8(packed, input, offset, f[0], f[1], missing, options.skipMissingBytes());
+        }
+    }
+
+    // Keep ordinary input allocation-free here. Later spellings cannot consume an earlier match.
+    private ArrayList<int[]> splitSpecials(byte[] input, int start, int end, boolean parse) {
+        ArrayList<int[]> parts = null;
+        for (int s = 0; s < specials.length; s++) {
+            int id = specials[s];
+            if (!parse && types[id] != USER_DEFINED) continue;
+            byte[] name = specialText[s];
+            ArrayList<int[]> next = null;
+            int count = parts == null ? 1 : parts.size();
+            for (int i = 0; i < count; i++) {
+                var part = parts == null ? null : parts.get(i);
+                int from = part == null ? start : part[0], to = part == null ? end : part[1];
+                if (part == null || part[2] < 0) {
+                    for (int at = from; at <= to - name.length;) {
+                        if (input[at] != name[0] || !Arrays.equals(input, at, at + name.length, name, 0, name.length)) {
+                            at++;
+                            continue;
+                        }
+                        if (next == null) {
+                            next = new ArrayList<>();
+                            if (i > 0) next.addAll(parts.subList(0, i));
+                        }
+                        if (at > from) next.add(new int[]{from, at, -1});
+                        next.add(new int[]{at, at + name.length, id});
+                        at += name.length;
+                        from = at;
+                    }
+                }
+                if (next != null && from < to)
+                    next.add(part != null && from == part[0] ? part : new int[]{from, to, -1});
+            }
+            if (next != null) parts = next;
+        }
+        return parts;
+    }
+
+    private int firstMissing(byte[] bytes, int from, int end) {
+        while (from < end && byteIds[bytes[from] & 255] >= 0) from++;
+        return from;
+    }
+
+    private void ordinaryUtf8(PackedEncoder packed, byte[] bytes, int offset, int from, int end,
+                              boolean missing, boolean skip) {
+        int at = missing ? firstMissing(bytes, from, end) : end;
+        if (at == end) {
+            Tokenizer.malformedAt(packed.appendUtf8(bytes, from, end - from), offset);
+            return;
+        }
+        if (!skip) {
+            int scalar = at;
+            while ((bytes[scalar] & 0xc0) == 0x80) scalar--;
+            throw new InvalidArgument(UNREPRESENTABLE_INPUT, UTF8_INDEX, scalar - offset,
+                    "The vocabulary has no token for byte 0x" + Integer.toHexString(bytes[at] & 255));
+        }
+        // Split before dropping bytes. A missing byte blocks merges across its position.
+        while (from < end) {
+            int stop = PackedEncoder.gptEnd(bytes, from, end, profile.packed == PackedEncoder.SMOLLM_RULES);
+            for (int id : merge(Arrays.copyOfRange(bytes, from, stop))) if (id >= 0) packed.append(id);
+            from = stop;
+        }
+    }
+
     /** Whether the UTF-8 form of this text, already checked for surrogates, has a byte with no token. */
     private boolean missingIn(String text, int from, int to) {
         if (!anyMissing) return false;

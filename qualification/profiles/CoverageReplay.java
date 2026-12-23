@@ -17,6 +17,7 @@ public final class CoverageReplay {
                 new ModelCatalog.Model("ggml-vocab-" + name, "b12977"));
         var catalog = ModelCatalog.referenceModels();
         String pin = switch (name) {
+            case "smollm" -> "burr.bpe.v1:846a403d451d6bfaaa9accc818c6277c5e02389205170d3a08e0f65272b29f96";
             case "gpt-2" -> "burr.bpe.v1:e28d22c5512745a161d602a974e884d9d34908e2161e39823e8df2ea3dadaa55";
             case "qwen2" -> "burr.bpe.v1:0f6e9fb2653980a31fcdd7fba70c0b778a26f469a0c0c1bd24480dd9367f411a";
             case "llama-3.2" -> catalog.binding(new ModelCatalog.Model("Llama-3.2-1B-Instruct", "Q4_K_M"))
@@ -27,18 +28,56 @@ public final class CoverageReplay {
         };
         var t = survey.isPresent() ? Tokenizer.loadExperimental(file) : Tokenizer.load(file, pin);
         if (!t.definitionId().equals(pin)) throw new AssertionError("Wrong fixture");
-        boolean falcon = name.equals("falcon");
+        int expectedRefusals = switch (name) {
+            case "falcon" -> 3076;
+            case "smollm" -> 1834;
+            default -> 0;
+        };
+        boolean direct = List.of("llama-3.2", "gpt-2", "smollm").contains(name);
         for (boolean parse : List.of(false, true)) {
             var options = new EncodeOptions(false, parse);
-            if ((t.utf8Path(options) == Tokenizer.Utf8Path.DIRECT) != name.equals("llama-3.2"))
+            if ((t.utf8Path(options) == Tokenizer.Utf8Path.DIRECT) != direct)
                 throw new AssertionError("Unexpected input path");
         }
         System.out.println(name + " " + t.encoderPath() + " " + t.utf8Path(new EncodeOptions(false, false)));
-        GemmaReplay.verify(dir, t, 4000, falcon);
-        if (falcon) checkStrict(t, dir);
+        GemmaReplay.verify(dir, t, 4000, expectedRefusals != 0);
+        if (direct) checkSlices(t);
+        if (expectedRefusals != 0) checkStrict(t, dir, expectedRefusals);
     }
 
-    private static void checkStrict(Tokenizer t, Path dir) throws Exception {
+    private static void checkSlices(Tokenizer t) throws Exception {
+        var rows = Files.readAllLines(Path.of("qualification/conformance/utf8-cases.tsv"));
+        if (rows.size() != 1546) throw new AssertionError("Incomplete UTF-8 cases");
+        var kept = t.newEncoder(t.newWordTable(1));
+        for (String row : rows) {
+            String[] f = row.split("\t", -1);
+            byte[] bytes = HexFormat.of().parseHex(f[1]);
+            int offset = Integer.parseInt(f[2]), length = Integer.parseInt(f[3]);
+            var options = new EncodeOptions(f[4].equals("1"), f[5].equals("1"), true);
+            if (f[6].equals("text")) {
+                int[] expected = t.encode(new String(bytes, offset, length, UTF_8), options);
+                if (!Arrays.equals(expected, kept.encodeUtf8(bytes, offset, length, options))
+                        || kept.countUtf8(bytes, offset, length, options) != expected.length)
+                    throw new AssertionError("UTF-8 slice mismatch");
+            } else {
+                for (boolean count : List.of(false, true)) {
+                    try {
+                        if (count) kept.countUtf8(bytes, offset, length, options);
+                        else kept.encodeUtf8(bytes, offset, length, options);
+                        throw new AssertionError("Accepted invalid slice");
+                    } catch (InvalidArgument e) {
+                        if (!(e.code() + " " + e.unit() + " " + e.position()).equals(f[6])) throw e;
+                    } catch (IndexOutOfBoundsException e) {
+                        if (!f[6].equals("range")) throw e;
+                    }
+                }
+            }
+        }
+        kept.clear();
+        System.out.println("UTF-8 slices=" + rows.size());
+    }
+
+    private static void checkStrict(Tokenizer t, Path dir, int expectedRefusals) throws Exception {
         int refusals = 0;
         for (String hex : Files.readAllLines(dir.resolve("input"))) {
             byte[] bytes = HexFormat.of().parseHex(hex);
@@ -61,7 +100,7 @@ public final class CoverageReplay {
                 if (rejected == 2) refusals++;
             }
         }
-        System.out.println("Falcon strict refusals=" + refusals);
-        if (refusals != 3076) throw new AssertionError("Unexpected refusal count");
+        System.out.println("Strict refusals=" + refusals);
+        if (refusals != expectedRefusals) throw new AssertionError("Unexpected refusal count");
     }
 }

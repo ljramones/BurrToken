@@ -221,7 +221,7 @@ public final class Tokenizer {
     /** Input handling for encodeUtf8 and countUtf8. Independent of the subsequent merge path. */
     public Utf8Path utf8Path(EncodeOptions options) {
         Objects.requireNonNull(options);
-        return general == null && vocabulary != null && (!options.parseSpecial() || controlsByPrefix != null)
+        return vocabulary != null && (general != null || !options.parseSpecial() || controlsByPrefix != null)
                 ? Utf8Path.DIRECT : Utf8Path.DECODE_TO_STRING;
     }
 
@@ -311,8 +311,7 @@ public final class Tokenizer {
      * unit. The caller's array is neither changed nor referenced after the call. Each call has its own scratch space,
      * which is dropped, not zeroed, when it returns: use a {@link TokenEncoder} and {@link TokenEncoder#clear} to zero it.
      *
-     * <p>Only {@code llama-bpe} encodes the bytes directly. The other families decode them strictly to a String first,
-     * then encode it as {@link #encode} does, with the same IDs and refusals.
+     * <p>Packed Llama, GPT-2 and SmolLM2 can encode directly. See {@link #utf8Path} for the active path.
      *
      * @throws IndexOutOfBoundsException if {@code offset} and {@code length} do not lie within {@code input}
      * @since 1.1.0
@@ -359,9 +358,12 @@ public final class Tokenizer {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (input == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
         Objects.checkFromIndexSize(offset, length, input.length);
-        // Families on the general path, and any without the packed encoder, decode and take the String path.
         if (encoder == null || utf8Path(options) == Utf8Path.DECODE_TO_STRING) {
             return strictText(input, offset, length);
+        }
+        if (general != null) {
+            general.encodeUtf8(encoder, input, offset, length, bos, options);
+            return null;
         }
         encoder.begin();
         if (options.addBos()) encoder.append(bos);
@@ -393,7 +395,7 @@ public final class Tokenizer {
         return null;
     }
 
-    private static void malformedAt(int at, int offset) {
+    static void malformedAt(int at, int offset) {
         if (at >= 0) throw new InvalidArgument(MALFORMED_INPUT, UTF8_INDEX, at - offset, "Text is not valid UTF-8");
     }
 

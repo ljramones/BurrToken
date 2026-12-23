@@ -122,7 +122,7 @@ Upgrading from 1.0.0 needs no change: 1.1.0 only adds `encodeUtf8` and the failu
 
 - **Strict.** Malformed UTF-8 (RFC 3629: overlong forms, surrogates, values above U+10FFFF, cut-short sequences) is refused with `MALFORMED_INPUT`, never replaced. The failure's unit is `UTF8_INDEX`, and its position is the first byte of the bad sequence, counted from `offset`. Other failures, such as a missing byte in SmolLM2, also report a byte position.
 - **Bounds.** Only the slice is read. A slice outside the array throws `IndexOutOfBoundsException`. The caller's array is neither changed nor referenced after the call.
-- **Fast path.** Llama 3.1 and 3.2 (`llama-bpe`) check and encode the bytes directly, with no String. The other families decode the bytes strictly and then encode the String, with the same IDs and refusals.
+- **Fast path.** Version 1.1.0 checks and encodes UTF-8 directly for packed Llama 3.1 and 3.2. The 2.0.0 development branch adds direct input for packed GPT-2 and SmolLM2. Use `tokenizer.utf8Path(options)` in 2.0.0 to check whether the prepared encoder consumes bytes directly or decodes them strictly first.
 - **What it keeps.** `Tokenizer.encodeUtf8` keeps nothing after the call. Its scratch space is dropped, not zeroed. A `TokenEncoder` keeps a copy of the text, even of a call that failed, until `clear()`, which zeroes its buffers. Buffers it outgrew earlier, and copies made by the garbage collector, are not zeroed, so `clear()` is not a secure erase.
 
 ## Build and verify

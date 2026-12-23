@@ -115,7 +115,7 @@ class ProfileTest {
                 "llama.cpp picks one of two spellings by hash order");
     }
 
-    /** These families decode the bytes and take the String path, with failures placed in the caller's bytes. */
+    /** Direct and decoded paths both report failures in the caller’s bytes. */
     @Test void utf8MatchesTheStringPathInEveryFamily() {
         var plain = new EncodeOptions(false, false);
         var controls = new EncodeOptions(true, true);
