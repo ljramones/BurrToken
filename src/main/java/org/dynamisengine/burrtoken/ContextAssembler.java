@@ -77,6 +77,12 @@ public final class ContextAssembler {
     public static Result assemble(Tokenizer tokenizer, Prompt.Budget budget, String instructions,
                                   String question, List<Evidence> candidates, boolean addBos,
                                   EvidencePlanner.Strategy strategy) {
+        return assemble(tokenizer, budget, instructions, question, candidates, addBos, strategy, null);
+    }
+
+    static Result assemble(Tokenizer tokenizer, Prompt.Budget budget, String instructions,
+                           String question, List<Evidence> candidates, boolean addBos,
+                           EvidencePlanner.Strategy strategy, EvidencePlanner.CountCache counts) {
         if (instructions.isBlank() || question.isBlank())
             throw new IllegalArgumentException("Missing instructions or question");
         var byId = new HashMap<String, Evidence>();
@@ -104,7 +110,7 @@ public final class ContextAssembler {
             blocks(ids, byId, (label, block) -> parts.add(Prompt.Part.text(label, block)), null);
             parts.add(foot);
             return new Prompt(Optional.empty(), addBos, parts);
-        }, strategy);
+        }, strategy, counts);
 
         var text = new StringBuilder(instructions);
         var citations = new ArrayList<Citation>();

@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.ToIntFunction;
 
 /** Select indivisible caller-authorized groups. Renderers receive IDs in original input order
  * and must include all fixed overhead, separators and trusted controls on every invocation. */
@@ -36,15 +37,27 @@ public final class EvidencePlanner {
      * Each dependency must refer to an earlier group, making cycles impossible. */
     public static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
                               Function<List<String>, Prompt> render, Strategy strategy) {
+        return select(tokenizer, budget, groups, render, strategy, null);
+    }
+
+    interface CountCache {
+        int measure(Prompt prompt, ToIntFunction<Prompt> count);
+    }
+
+    static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
+                       Function<List<String>, Prompt> render, Strategy strategy, CountCache counts) {
         var encoder = tokenizer.newEncoder();
         try {
-            return search(tokenizer, encoder, budget, List.copyOf(groups), render, strategy);
+            ToIntFunction<Prompt> count = p -> p.count(tokenizer, encoder);
+            return search(tokenizer, counts == null ? count : p -> counts.measure(p, count), budget,
+                    List.copyOf(groups), render, strategy);
         } finally {
             encoder.clear();
         }
     }
 
-    private static Plan search(Tokenizer tokenizer, TokenEncoder encoder, Prompt.Budget budget, List<Group> groups,
+    private static Plan search(Tokenizer tokenizer, ToIntFunction<Prompt> count,
+                               Prompt.Budget budget, List<Group> groups,
                                Function<List<String>, Prompt> render, Strategy strategy) {
         var index = new HashMap<String, Integer>();
         var closures = new ArrayList<BitSet>();
@@ -65,7 +78,7 @@ public final class EvidencePlanner {
         for (int i = 0; i < groups.size(); i++) if (!required.get(i)) optional.add(i);
         if (strategy == Strategy.EXACT && optional.size() > 16)
             throw new IllegalArgumentException("Exact search limit exceeded");
-        var best = evaluate(tokenizer, encoder, groups, render, required);
+        var best = evaluate(count, groups, render, required);
         int mandatory = best.tokens;
         if (mandatory > budget.available()) throw new IllegalArgumentException("Mandatory rendering exceeds budget");
         switch (strategy) {
@@ -86,7 +99,7 @@ public final class EvidencePlanner {
                     for (int j = 0; j < optional.size(); j++)
                         if ((mask & (1 << j)) != 0) bits.or(closures.get(optional.get(j)));
                     if (bits.cardinality() != required.cardinality() + Integer.bitCount(mask)) continue;
-                    var candidate = evaluate(tokenizer, encoder, groups, render, bits);
+                    var candidate = evaluate(count, groups, render, bits);
                     if (candidate.tokens > budget.available()) continue;
                     if (candidate.utility > best.utility || candidate.utility == best.utility &&
                             (candidate.tokens < best.tokens || candidate.tokens == best.tokens && mask < bestMask)) {
@@ -102,7 +115,7 @@ public final class EvidencePlanner {
                     if (best.bits.get(i)) continue;
                     var bits = (BitSet) best.bits.clone();
                     bits.or(closures.get(i));
-                    var candidate = evaluate(tokenizer, encoder, groups, render, bits);
+                    var candidate = evaluate(count, groups, render, bits);
                     if (candidate.tokens <= budget.available()) best = candidate;
                 }
             }
@@ -112,7 +125,7 @@ public final class EvidencePlanner {
             if (best.bits.get(i)) continue;
             var bits = (BitSet) best.bits.clone();
             bits.or(closures.get(i));
-            var reason = evaluate(tokenizer, encoder, groups, render, bits).tokens > budget.available()
+            var reason = evaluate(count, groups, render, bits).tokens > budget.available()
                     ? Reason.OVER_BUDGET_WITH_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
             omissions.add(new Omission(groups.get(i).id(), reason));
         }
@@ -121,11 +134,11 @@ public final class EvidencePlanner {
         return new Plan(best.ids, omissions, best.utility, mandatory, strategy, best.prompt, report);
     }
 
-    private static Choice evaluate(Tokenizer tokenizer, TokenEncoder encoder, List<Group> groups,
+    private static Choice evaluate(ToIntFunction<Prompt> count, List<Group> groups,
                                    Function<List<String>, Prompt> render, BitSet bits) {
         var ids = bits.stream().mapToObj(i -> groups.get(i).id()).toList();
         long utility = bits.stream().mapToLong(i -> groups.get(i).utility()).sum();
         var prompt = render.apply(ids);
-        return new Choice(bits, ids, prompt, utility, prompt.count(tokenizer, encoder));
+        return new Choice(bits, ids, prompt, utility, count.applyAsInt(prompt));
     }
 }

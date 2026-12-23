@@ -22,6 +22,30 @@ Read the raw prompt from `result.text()`, the verified token count from `result.
 
 On the invented overlapping excerpts in `PlanningReplay`, separate blocks versus shared blocks used 196 versus 144 tokens on Llama 3.2, 201 versus 149 on Qwen3 and 196 versus 144 on gpt-oss. All labels were retained. This measures input size for one fixture. Savings depend on overlap and encoding.
 
+## Incremental context assembly
+
+Use one single-owner `ContextSession` per authorization scope. Pass the full ordered list of currently authorized candidates on each update. Omit an item to remove it, or replace it in the list to revise its text, dependencies or utility.
+
+```java
+var budget = new Prompt.Budget(256, 64);
+var log = new ContextAssembler.Source("log-r1", "The ferry arrived on Monday.");
+var note = new ContextAssembler.Source("note-r2", "It left at noon.");
+var a = log.whole(new EvidencePlanner.Group("F1", 5, true, List.of()));
+var b = note.whole(new EvidencePlanner.Group("F2", 2, false, List.of()));
+try (var session = new ContextSession(tokenizer, "Use the evidence.", false,
+        EvidencePlanner.Strategy.EXACT)) {
+    session.update(budget, "When?", List.of(a));
+    var added = session.update(budget, "When?", List.of(a, b));
+    var removed = session.update(budget, "When?", List.of(a));
+    System.out.println(added.reusedCounts() + " reused, " + added.freshCounts() + " fresh");
+    System.out.println(removed.result().plan().report().total());
+}
+```
+
+The tokenizer, BOS setting, instructions and strategy stay fixed. Each update reruns selection, builds current citations and verifies the final IDs. The planner can reuse an earlier count only when every literal part matches byte for byte. A changed question requires fresh counts. The counters exclude final accounting and verification. A failed update preserves the previous cache.
+
+The session can retain sensitive prompt bytes, including candidates that were evaluated and omitted. Only the most recent successful update contributes entries to the next one. Each cache holds at most 256 entries and uses a 1 MiB allowance for UTF-8 bytes plus a 64-byte charge per part. This allowance excludes JVM overhead. Close the session when done or when access changes. Closing releases cache references. Caller-held results remain readable.
+
 ## Token-aware document chunking
 
 Given a prepared `Tokenizer tokenizer`, a `String source` and `import org.dynamisengine.burrtoken.*;`, create independently encodable passages with up to 256 tokens each and up to 32 tokens of shared text.

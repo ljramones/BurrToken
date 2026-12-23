@@ -69,6 +69,12 @@ public final class Prompt {
         options = new EncodeOptions(addBos, false);
     }
 
+    // Only for raw context assembly. The read-only views share immutable part storage.
+    List<java.nio.ByteBuffer> literalKey() {
+        if (template.isPresent()) throw new IllegalStateException("Expected raw prompt");
+        return parts.stream().map(p -> java.nio.ByteBuffer.wrap(p.bytes).asReadOnlyBuffer()).toList();
+    }
+
     public int[] ids(Tokenizer tokenizer) {
         try (var session = new TokenSession(tokenizer, options)) {
             for (var part : parts) append(session, part);

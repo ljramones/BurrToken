@@ -74,12 +74,21 @@ public final class JsonReplay {
             encoder.clear();
         }
         var source = new ContextAssembler.Source("demo", "A café. A crossing. 東京");
-        var result = ContextAssembler.assemble(t, new Prompt.Budget(256, 32), "Use evidence.", "Where?",
-                java.util.List.of(new ContextAssembler.Evidence(
+        var evidence = java.util.List.of(new ContextAssembler.Evidence(
                                 new EvidencePlanner.Group("a", 1, true, java.util.List.of()), source, 0, 12),
                         new ContextAssembler.Evidence(
                                 new EvidencePlanner.Group("b", 3, false, java.util.List.of("a")), source, 8,
-                                source.text().length())), false, EvidencePlanner.Strategy.EXACT);
+                                source.text().length()));
+        var budget = new Prompt.Budget(256, 32);
+        var result = ContextAssembler.assemble(t, budget, "Use evidence.", "Where?", evidence,
+                false, EvidencePlanner.Strategy.EXACT);
+        try (var session = new ContextSession(t, "Use evidence.", false, EvidencePlanner.Strategy.EXACT)) {
+            session.update(budget, "Where?", evidence.subList(0, 1));
+            var update = session.update(budget, "Where?", evidence);
+            if (update.reusedCounts() == 0 || !update.result().text().equals(result.text())
+                    || !update.result().plan().report().equals(result.plan().report()))
+                throw new AssertionError("incremental context");
+        }
         if (!result.text().equals("Use evidence.\n\n[a][b] " + source.text() + "\n\nWhere?")
                 || result.citations().size() != 2 || result.plan().report().remaining() < 0)
             throw new AssertionError("context");

@@ -140,6 +140,18 @@ public final class PlanningReplay {
                             .equals(result.text().substring(c.promptStart(), c.promptEnd())))
                         throw new AssertionError("citation fidelity");
             }
+            try (var session = new ContextSession(t, "Use cited evidence.", false, EvidencePlanner.Strategy.EXACT)) {
+                var budget = new Prompt.Budget(4096, 128);
+                session.update(budget, "Where?", evidence);
+                var changed = evidence.subList(0, evidence.size() - 1);
+                var edited = session.update(budget, "Where?", changed);
+                var fresh = ContextAssembler.assemble(t, budget, "Use cited evidence.", "Where?", changed,
+                        false, EvidencePlanner.Strategy.EXACT);
+                if (edited.reusedCounts() == 0 || !edited.result().text().equals(fresh.text())
+                        || !edited.result().citations().equals(fresh.citations())
+                        || !edited.result().plan().report().equals(fresh.plan().report()))
+                    throw new AssertionError("context update");
+            }
             System.out.println(pre + " separateTokens=" + before + " assembledTokens=" + after);
             int updates = 0;
             long reused = 0, total = 0;
