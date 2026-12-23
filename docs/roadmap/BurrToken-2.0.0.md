@@ -50,6 +50,26 @@ Read the raw prompt from `result.text()`, the verified token count from `result.
 
 On the invented overlapping excerpts in `PlanningReplay`, separate blocks versus shared blocks used 196 versus 144 tokens on Llama 3.2, 201 versus 149 on Qwen3 and 196 versus 144 on gpt-oss. All labels were retained. This measures input size for one fixture. Savings depend on overlap and encoding.
 
+## Attribute final tokens to source passages
+
+Run this optional diagnostic on the assembled `result` above. Pass a `Prompt` instead to see literal part labels, part indexes and trusted IDs without the assembly layout.
+
+```java
+var trace = TokenAttribution.of(tokenizer, result);
+System.out.println("Total " + trace.total() + ", shared " + trace.shared());
+for (var kind : TokenAttribution.Kind.values()) {
+    System.out.println(kind + " exclusive " + trace.exclusive(kind));
+}
+```
+
+The Llama 3.2 fixture produced 19 tokens for the example. Four belonged exclusively to instructions, three to citation labels, four to evidence and five to the question. Three more touched multiple components. Sum exclusive counts plus shared once to recover the total. Marginal costs in `Prompt.Report` answer a different question about changes in length as each part is appended.
+
+- Each entry in `trace.tokens()` corresponds to one final ID. Its hits identify every component it touches, including overlapping citations. All ranges are half-open UTF-8 byte offsets in concatenated literal text. Inserted BOS and trusted IDs have zero width. A token can cover just part of a Unicode scalar.
+- Match a SOURCE component's label to `result.citations()` for the source revision and UTF-16 range. Subtract the component start from each hit position for byte offsets within that excerpt. Keep token IDs and labels private because IDs can reveal text.
+- Exact attribution requires token pieces to reproduce the original bytes. Synthetic prefixes and lossy transformations can prevent alignment. In that case the diagnostic throws `IllegalStateException`. Ordinary counting remains available.
+
+The overlapping excerpt replay found 55 shared tokens on each of three GGUF vocabularies. On the JSON replay input, eight profiles aligned exactly and four refused as expected. These observations apply to the fixtures and options tested.
+
 ## Incremental context assembly
 
 Use one single-owner `ContextSession` per authorization scope. Pass the full ordered list of currently authorized candidates on each update. Omit an item to remove it, or replace it in the list to revise its text, dependencies or utility.

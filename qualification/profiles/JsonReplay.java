@@ -101,6 +101,26 @@ public final class JsonReplay {
         if (!report.equals(ModelComparison.compareUtf8(catalog, raw, 0, raw.length, targets))
                 || report.rows().getFirst().tokens().orElseThrow() != result.plan().report().total())
             throw new AssertionError("model comparison");
+        boolean lossless;
+        try {
+            TokenAlignment.of(t, result.text(), new EncodeOptions(false, false));
+            lossless = true;
+        } catch (IllegalStateException unsupported) {
+            lossless = false;
+        }
+        if (lossless) {
+            var trace = TokenAttribution.of(t, result);
+            if (!Arrays.equals(trace.tokens().stream().mapToInt(TokenAttribution.Token::id).toArray(),
+                    t.encode(result.text(), new EncodeOptions(false, false)))) throw new AssertionError("attribution");
+        } else {
+            try {
+                TokenAttribution.of(t, result);
+                throw new AssertionError("expected refusal of lossy attribution");
+            } catch (IllegalStateException expectedRefusal) {
+                // Exact offsets are unavailable for this input.
+            }
+        }
+        System.out.println("losslessAttribution=" + lossless);
         System.out.println(t.definitionId() + " inputs=" + n + " chunkCases=" + checked);
     }
 }

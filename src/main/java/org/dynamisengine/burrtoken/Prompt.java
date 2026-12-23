@@ -75,6 +75,15 @@ public final class Prompt {
         return parts.stream().map(p -> java.nio.ByteBuffer.wrap(p.bytes).asReadOnlyBuffer()).toList();
     }
 
+    void describe(TokenAttribution.Builder builder) {
+        if (options.addBos()) builder.bos();
+        for (int i = 0; i < parts.size(); i++) {
+            var part = parts.get(i);
+            if (part.bytes == null) builder.control(i, part.label, part.id);
+            else builder.literal(i, part.label, part.bytes);
+        }
+    }
+
     public int[] ids(Tokenizer tokenizer) {
         try (var session = new TokenSession(tokenizer, options)) {
             for (var part : parts) append(session, part);

@@ -127,6 +127,13 @@ public final class PlanningReplay {
             }
             var full = ContextAssembler.assemble(t, new Prompt.Budget(4096, 128), "Use cited evidence.",
                     "Where?", evidence, false, EvidencePlanner.Strategy.EXACT);
+            var attribution = TokenAttribution.of(t, full);
+            int exclusive = 0;
+            for (var kind : TokenAttribution.Kind.values()) exclusive += Math.toIntExact(attribution.exclusive(kind));
+            if (exclusive + attribution.shared() != attribution.total() || !Arrays.equals(
+                    attribution.tokens().stream().mapToInt(TokenAttribution.Token::id).toArray(),
+                    t.encode(full.text(), contextOptions))) throw new AssertionError("token attribution");
+            System.out.println(pre + " attributionTotal=" + attribution.total() + " shared=" + attribution.shared());
             int before = t.count(separate.append("\n\nWhere?").toString(), contextOptions);
             int after = full.plan().report().total();
             if (full.citations().size() != evidence.size() || after >= before)
