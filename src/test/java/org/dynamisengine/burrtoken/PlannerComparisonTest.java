@@ -1,0 +1,97 @@
+package org.dynamisengine.burrtoken;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+import static org.dynamisengine.burrtoken.EvidencePlanner.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class PlannerComparisonTest {
+    private static final Tokenizer T = Tokenizer.prepare(ProfileTest.definition("gpt-2", Map.of(), false));
+
+    private static String text(String id) {
+        return id.equals("space") ? " " : id;
+    }
+
+    private static Prompt render(List<String> ids) {
+        return new Prompt(Optional.empty(), false, ids.stream().map(id -> Prompt.Part.text(id, text(id))).toList());
+    }
+
+    @Test void laterMergeCanMakeAnEarlierRejectionFit() {
+        var groups = List.of(new Group("space", 1, false, List.of()), new Group("the", 2, false, List.of()));
+        var budget = new Prompt.Budget(3, 2);
+        var greedy = select(T, budget, groups, PlannerComparisonTest::render, Strategy.GREEDY);
+        var exact = select(T, budget, groups, PlannerComparisonTest::render, Strategy.EXACT);
+        assertEquals(List.of("space"), greedy.selected());
+        assertEquals(List.of("space", "the"), exact.selected());
+        assertEquals(1, greedy.report().total());
+        assertEquals(1, exact.report().total());
+        assertEquals(Reason.FITS_AFTER_LATER_SELECTION, greedy.omitted().getFirst().reason());
+    }
+
+    private record Subset(int mask, List<String> ids, long utility, int tokens) {}
+
+    // Enumerate full subsets in ascending order without planner closures, pruning or prompt counting.
+    private static List<Subset> enumerate(List<Group> groups) {
+        var valid = new ArrayList<Subset>();
+        for (int mask = 0; mask < 1 << groups.size(); mask++) {
+            var ids = new ArrayList<String>();
+            long utility = 0;
+            for (int i = 0; i < groups.size(); i++) {
+                if ((mask & (1 << i)) == 0) continue;
+                ids.add(groups.get(i).id());
+                utility += groups.get(i).utility();
+            }
+            if (groups.stream().anyMatch(g -> ids.contains(g.id())
+                    ? !ids.containsAll(g.dependencies()) : g.required())) continue;
+            int tokens = T.encode(String.join("", ids.stream().map(PlannerComparisonTest::text).toList()), new EncodeOptions(false, false)).length;
+            valid.add(new Subset(mask, ids, utility, tokens));
+        }
+        return valid;
+    }
+
+    @Test void compareBothStrategiesAcrossBudgets() {
+        var cases = List.of(
+                List.of(new Group("xxxx", 5, false, List.of()), new Group("yy", 3, false, List.of()),
+                        new Group("zz", 3, false, List.of())),
+                List.of(new Group("h", 0, false, List.of()), new Group("e", 1, true, List.of("h")),
+                        new Group("12", 1, false, List.of("e")), new Group("🚀", 8, false, List.of("12")),
+                        new Group("ab", 4, false, List.of("12")), new Group("cd", 4, false, List.of("12"))),
+                List.of(new Group("space", 1, false, List.of()), new Group("the", 2, false, List.of()),
+                        new Group("abc", 2, false, List.of()), new Group("!", 0, false, List.of())));
+        var order = Comparator.comparingLong(Subset::utility).reversed()
+                .thenComparingInt(Subset::tokens).thenComparingInt(Subset::mask);
+        int ties = 0, gaps = 0, refused = 0;
+        for (var groups : cases) {
+            var valid = enumerate(groups);
+            for (int limit = 0; limit <= 12; limit++) {
+                var budget = new Prompt.Budget(limit + 2, 2);
+                var feasible = valid.stream().filter(s -> s.tokens <= budget.available()).toList();
+                if (feasible.isEmpty()) {
+                    for (var strategy : Strategy.values())
+                        assertThrows(IllegalArgumentException.class,
+                                () -> select(T, budget, groups, PlannerComparisonTest::render, strategy));
+                    refused++;
+                    continue;
+                }
+                var expected = feasible.stream().min(order).orElseThrow();
+                var exact = select(T, budget, groups, PlannerComparisonTest::render, Strategy.EXACT);
+                var greedy = select(T, budget, groups, PlannerComparisonTest::render, Strategy.GREEDY);
+                assertEquals(expected.ids, exact.selected());
+                for (var plan : List.of(exact, greedy)) {
+                    var match = feasible.stream().filter(s -> s.ids.equals(plan.selected())).findFirst().orElseThrow();
+                    assertEquals(match.utility, plan.utility());
+                    assertEquals(match.tokens, plan.report().total());
+                    assertEquals(limit - match.tokens, plan.report().remaining());
+                }
+                if (greedy.utility() == expected.utility) ties++;
+                else gaps++;
+            }
+        }
+        assertEquals(List.of(34, 4, 1), List.of(ties, gaps, refused));
+    }
+}

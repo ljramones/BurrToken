@@ -21,7 +21,7 @@ public final class EvidencePlanner {
     }
 
     public enum Strategy { EXACT, GREEDY }
-    public enum Reason { OVER_BUDGET_WITH_SELECTION, LOWER_OR_EQUAL_UTILITY }
+    public enum Reason { OVER_BUDGET_WITH_SELECTION, LOWER_OR_EQUAL_UTILITY, FITS_AFTER_LATER_SELECTION }
     public record Omission(String id, Reason reason) {}
     public record Plan(List<String> selected, List<Omission> omitted, long utility, int mandatoryTokens,
                        Strategy strategy, Prompt prompt, Prompt.Report report) {
@@ -126,7 +126,8 @@ public final class EvidencePlanner {
             var bits = (BitSet) best.bits.clone();
             bits.or(closures.get(i));
             var reason = evaluate(count, groups, render, bits).tokens > budget.available()
-                    ? Reason.OVER_BUDGET_WITH_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
+                    ? Reason.OVER_BUDGET_WITH_SELECTION
+                    : strategy == Strategy.GREEDY ? Reason.FITS_AFTER_LATER_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
             omissions.add(new Omission(groups.get(i).id(), reason));
         }
         var report = best.prompt.account(tokenizer, budget);

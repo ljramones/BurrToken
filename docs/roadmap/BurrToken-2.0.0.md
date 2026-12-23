@@ -469,7 +469,7 @@ var plan = EvidencePlanner.select(tokenizer, budget, groups, selected -> {
 int[] selectedIds = plan.prompt().ids(tokenizer);
 ```
 
-EXACT maximizes summed nonnegative utility over up to 16 optional groups after mandatory closure. It breaks ties by fewer tokens then smallest input-order bit mask. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
+EXACT maximizes summed nonnegative utility over up to 16 optional groups after mandatory closure. It breaks ties by fewer tokens then smallest input-order bit mask. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. For GREEDY, `FITS_AFTER_LATER_SELECTION` means an earlier rejected group now fits. For example, in the test vocabulary, `the` costs two tokens but a later choice that prefixes a space makes ` the` one token. The planner keeps the single-pass choice. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
 
 ### Initial snapshot verification at `9be95b7`, 23 December 2026
 
