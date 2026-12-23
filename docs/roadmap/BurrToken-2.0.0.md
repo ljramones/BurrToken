@@ -471,6 +471,10 @@ int[] selectedIds = plan.prompt().ids(tokenizer);
 
 EXACT maximizes summed nonnegative utility over up to 16 optional groups after mandatory closure. It breaks ties by fewer tokens then smallest input-order bit mask. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. For GREEDY, `FITS_AFTER_LATER_SELECTION` means an earlier rejected group now fits. For example, in the test vocabulary, `the` costs two tokens but a later choice that prefixes a space makes ` the` one token. The planner keeps the single-pass choice. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
 
+Pass `EvidencePlanner.Strategy.GREEDY_RECONSIDER` to keep the first greedy selection and retry earlier rejections in the same priority order. Each accepted addition includes its dependencies and must fit the fully rendered prompt after reserves. A later addition can make another retry worthwhile, even with zero remaining tokens. In the space example this recovers both groups for one token.
+
+Use a deterministic renderer. Each pass ends the search or shortens the prefix to reconsider, so the strategy needs at most quadratic candidate evaluations. It never evicts a group and can still miss a better combination. Use EXACT for optimal utility within its group limit. Existing callers can keep GREEDY for one pass. Exhaustive switches over Strategy need a case for the added enum value.
+
 ### Initial snapshot verification at `9be95b7`, 23 December 2026
 
 - Offline Java 25 clean build passed 54 tests. This includes 24 independently enumerated six-group budgets, split UTF-8 chunks, invalid edits, randomized replacements, protected IDs and dynamic wrappers.

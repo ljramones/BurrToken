@@ -20,7 +20,7 @@ public final class EvidencePlanner {
         }
     }
 
-    public enum Strategy { EXACT, GREEDY }
+    public enum Strategy { EXACT, GREEDY, GREEDY_RECONSIDER }
     public enum Reason { OVER_BUDGET_WITH_SELECTION, LOWER_OR_EQUAL_UTILITY, FITS_AFTER_LATER_SELECTION }
     public record Omission(String id, Reason reason) {}
     public record Plan(List<String> selected, List<Omission> omitted, long utility, int mandatoryTokens,
@@ -34,6 +34,9 @@ public final class EvidencePlanner {
     private record Choice(BitSet bits, List<String> ids, Prompt prompt, long utility, int tokens) {}
 
     /** Exact search is bounded to 16 optional groups. Greedy prioritizes utility, then input order.
+     * GREEDY_RECONSIDER repeats greedy passes over earlier rejections until no addition fits.
+     * It never removes a selection and can require quadratic candidate evaluations.
+     * The renderer must return the same prompt for the same IDs.
      * Each dependency must refer to an earlier group, making cycles impossible. */
     public static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
                               Function<List<String>, Prompt> render, Strategy strategy) {
@@ -108,15 +111,25 @@ public final class EvidencePlanner {
                     }
                 }
             }
-            case GREEDY -> {
+            case GREEDY, GREEDY_RECONSIDER -> {
                 var input = groups;
                 optional.sort(Comparator.comparingInt((Integer i) -> input.get(i).utility()).reversed());
-                for (int i : optional) {
-                    if (best.bits.get(i)) continue;
-                    var bits = (BitSet) best.bits.clone();
-                    bits.or(closures.get(i));
-                    var candidate = evaluate(count, groups, render, bits);
-                    if (candidate.tokens <= budget.available()) best = candidate;
+                int end = optional.size();
+                while (end > 0) {
+                    int retryEnd = 0;
+                    for (int j = 0; j < end; j++) {
+                        int i = optional.get(j);
+                        if (best.bits.get(i)) continue;
+                        var bits = (BitSet) best.bits.clone();
+                        bits.or(closures.get(i));
+                        var candidate = evaluate(count, groups, render, bits);
+                        if (candidate.tokens <= budget.available()) {
+                            best = candidate;
+                            retryEnd = j;
+                        }
+                    }
+                    // Only rejections before the last addition saw a different selection.
+                    end = strategy == Strategy.GREEDY_RECONSIDER ? retryEnd : 0;
                 }
             }
         }
