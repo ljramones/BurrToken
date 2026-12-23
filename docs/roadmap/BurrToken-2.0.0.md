@@ -2,6 +2,35 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Release readiness review
+
+**23 December 2026 · reviewed runtime `aaf7d3a`.** Keep 2.0.0 in development. The core and optional APIs are ready for qualification within the scope below. Freeze that scope before adding features. The [release gates](#release-gates) still require evidence on the final artifacts.
+
+| Goal | Implementation and regression evidence | Qualification boundary |
+| --- | --- | --- |
+| Core tokenizer and UTF-8 | Tokenizer and TokenEncoder retain String and strict byte slices. DirectGptTest, PackedQwenTest and PackedOssTest cover the newer packed paths. | Six tested GGUF fixtures accept direct bytes. Other paths may decode first. The no-regression performance gate is open. |
+| BT-001 · Resolution | ModelCatalog, TokenizerFiles and GgufTokenizer distinguish pins, rules and metadata. Profile and loader tests cover refusal and identity. | Use the [coverage table](#tokenizer-coverage-audit) per revision. Keep experimental families opt-in. A catalog pin alone cannot verify a vendor template or model weights. |
+| BT-002 · Accounting | Prompt and CountTest cover literal text, UTF-8, explicit IDs, overhead, reserve and marginal costs. | Only caller-rendered input is counted. No provider usage claim. |
+| BT-003 · Incremental counting | TokenSession and PlanningTest cover edits, partial input, rollback and fresh-encode comparisons. | Stable prefix reuse is profile-specific. Other inputs can require full recounts. |
+| BT-004 · Alignment | TokenAlignment exposes byte, UTF-16 and scalar ranges, partial scalars and inserted BOS. TokenAttributionTest checks evidence attribution. | Non-reversible transformations fail closed. The original goal of marking non-invertible spans remains narrower in code. Document refusal as the supported contract or add explicit unavailable spans before promising that capability. |
+| BT-005 · Selection | EvidencePlanner, PlannerComparisonTest and PlannerDiagnosticsTest cover dependencies, reserves, four strategies and exact final counts. | EXACT allows 16 optional groups. The [bounded counterexample](#bounded-evidence-selection) shows the heuristic can miss utility. |
+| BT-006 through BT-009 | Count-only APIs, experimental BPE, session buffer reuse and exact-search pruning have implementation and regression coverage. | The [follow-up](#bt-006-through-bt-009--implementation-follow-up) groups these items. Allocation and speed claims await measurement. |
+| Additional workflows | ModelComparison, ContextAssembler, ContextSession, TokenChunker, TokenBatch and DocumentStream have dedicated tests. | Qualify retention, source fidelity, resource use and end-to-end cost separately from core tokenization. |
+
+### Evidence checked at this revision
+
+- The clean build reports total 160 tests with zero failures, errors or skips. The packaged planning replay passed for Llama 3.2, Qwen3 and GPT-OSS. The [native comparison totals](#native-reference-results) are cumulative development evidence from earlier runs.
+- All three staged 1.1.0 assets matched the [recorded checksums](../../qualification/releases/1.1.0/SHA256SUMS). Comparing `javap -protected -s` output found all 10 public types and 64 public or protected member declarations and descriptors retained. The snapshot JAR's `jdeps` output lists java.base and jdk.incubator.vector. Scalar execution passed without enabling the vector module.
+- ScalarParity, BurrSubject and ConsumerSmoke compiled against both runtimes using the 1.1.0 conformance JAR. BurrSubject compiled against 1.1.0 ran with the snapshot and a saved pinned definition. Per mode, scalar and vector each passed 2,660 encodes, 5,320 decodes and 128,256 pieces per rendering mode. Each of Tokenizer, TokenEncoder and shared WordTable passed 2,660 pinned UTF-8 encodes, 3,094 String comparisons, 2,447 refusals and five range checks. This sampled compatibility check leaves final Maven consumer qualification open.
+
+### Remaining work in release order
+
+1. Freeze the advertised default revisions, options and alignment contract. Obtain a separate trusted Llama 3.1 file for the outstanding native check. Keep lossy SmolLM2 and Falcon comparisons distinct from strict input. Retain the documented gaps for real Phi-3, Command-R, T5 and arbitrary JSON configurations.
+2. Prepare a paired 1.1.0 and candidate workload manifest under the [evaluation protocol](../../bench/evaluation/FORMAT.md). Freeze cases, input identities, modes, noise thresholds and decision rules before measuring. No committed 2.0.0 comparison plan was identified in the evaluation directories. Timing remains deferred and unscheduled.
+3. When ready for an approved candidate, replace the snapshot version on a dedicated revision. [Staging](../../scripts/stage-release.py) requires a numeric release version and two reproducible builds. Verify the runtime, conformance JAR and Maven archive. Run [release qualification](../../qualification/release.py) and repeat per-profile native, String, UTF-8, consumer and compatibility checks against the staged bytes.
+4. When separately authorized, measure those exact artifacts on idle hardware under the frozen plan. Include the workloads and metrics in the release gates below. Evaluate optional workflows separately. Investigate repeatable regressions and requalify any changed artifact.
+5. Record the final checksums, source revision, results, coverage exceptions and rollback instructions under `qualification/releases/2.0.0/`. Publish only after release approval. Consumer adoption and repinning, native distribution, NNJava training and engine-specific integration have separate roadmaps.
+
 ## Tokenizer coverage audit
 
 A profile describes encoding rules. A catalog pin identifies a particular tokenizer definition. Neither establishes model weights, chat rendering or performance. For a prepared tokenizer, inspect `tokenizer.encoderPath()` for ordinary merges and `tokenizer.utf8Path(options)` for input handling. The latter reports `DIRECT` or `DECODE_TO_STRING` for both counting and encoding, including reusable encoders. Both enforce strict UTF-8. A packed merge path can still decode the input first.
