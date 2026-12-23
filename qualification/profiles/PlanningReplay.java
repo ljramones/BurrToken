@@ -83,6 +83,34 @@ public final class PlanningReplay {
                         throw new AssertionError("batch");
                 }
             }
+            int chunkCases = 0;
+            String passage = "First crossing. Next stop!\r\n\r\nA quiet hill. 世界 é 🌊 <|eot_id|> ".repeat(6);
+            byte[] framed = ("!" + passage + "?").getBytes(UTF_8);
+            var encoder = t.newEncoder();
+            try {
+                for (var mode : TokenChunker.Boundary.values()) {
+                    for (boolean parse : List.of(false, true)) {
+                        var options = new EncodeOptions(false, parse);
+                        var chunks = t.chunker(18, 4, mode, options).splitUtf8(framed, 1, framed.length - 2);
+                        int covered = 1;
+                        for (var c : chunks) {
+                            String source = passage.substring(c.utf16Start(), c.utf16End());
+                            int[] direct = encoder.encode(source, options);
+                            if (c.byteStart() > covered || c.byteEnd() <= covered || direct.length > 18
+                                    || direct.length != c.tokens() || c.overlapTokens() > 4
+                                    || c.overlapTokens() != encoder.countUtf8(framed, c.byteStart(),
+                                            covered - c.byteStart(), options)
+                                    || !Arrays.equals(direct, encoder.encodeUtf8(framed, c.byteStart(),
+                                            c.byteEnd() - c.byteStart(), options))) throw new AssertionError("chunk");
+                            covered = c.byteEnd();
+                        }
+                        if (covered != framed.length - 1) throw new AssertionError("coverage");
+                        chunkCases++;
+                    }
+                }
+            } finally {
+                encoder.clear();
+            }
             int updates = 0;
             long reused = 0, total = 0;
             for (boolean parse : List.of(false, true)) {
@@ -107,7 +135,7 @@ public final class PlanningReplay {
                 }
             }
             if (reused == 0 || reused >= total) throw new AssertionError("invalid prefix accounting");
-            System.out.println(pre + " " + t.definitionId() + " cases=" + cases + " updates=" + updates
+            System.out.println(pre + " " + t.definitionId() + " cases=" + cases + " chunkCases=" + chunkCases + " updates=" + updates
                     + " retainedPrefixBytes=" + reused + " fullBytes=" + total);
         }
     }

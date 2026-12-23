@@ -2,6 +2,30 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Token-aware document chunking
+
+Given a prepared `Tokenizer tokenizer`, a `String source` and `import org.dynamisengine.burrtoken.*;`, create independently encodable passages with up to 256 tokens each and up to 32 tokens of shared text.
+
+```java
+var options = new EncodeOptions(false, false);
+var chunker = tokenizer.chunker(256, 32, TokenChunker.Boundary.PARAGRAPH, options);
+for (var chunk : chunker.split(source)) {
+    String passage = source.substring(chunk.utf16Start(), chunk.utf16End());
+    int[] ids = tokenizer.encode(passage, options);
+    if (ids.length != chunk.tokens() || ids.length > 256) throw new AssertionError();
+}
+```
+
+[TokenChunker](../../src/main/java/org/dynamisengine/burrtoken/TokenChunker.java) returns immutable half-open ranges in the original document. Use `splitUtf8(bytes, offset, length)` for a strict UTF-8 slice. Byte offsets are absolute in that array. UTF-16 and Unicode scalar offsets are relative to the supplied document. For a String the byte offsets refer to its UTF-8 encoding. The ranges retain no source text. Even when normalization changes the encoded content, slicing the original preserves spelling and whitespace. To reconstruct the source, append each range from the previous end through its own end, starting at zero or the input byte offset.
+
+- `TOKEN` applies the budget directly. `SENTENCE` prefers a sentence end recognized by the Java 25 root-locale break iterator. `PARAGRAPH` first looks for blank lines or U+2029 and falls back to sentence breaks. If a preferred break will not fit, the chunker can cut within a word. When the search reaches the end within budget, it keeps that remainder together.
+- Cuts respect Java character boundaries, including combining sequences and CRLF. Recognized control and user-defined spellings are protected conservatively. Overlapping spellings may form a larger indivisible range.
+- The full document's IDs guide candidate selection. Each emitted range is counted independently with the original options. A requested BOS consumes budget on every chunk. Reserve additional framing or template costs separately. Counts can change after slicing, so the search makes no promise of maximal fill or a minimum number of chunks.
+- Overlap must be nonnegative and smaller than the positive budget. `overlapTokens()` counts the shared substring independently without automatic BOS. It may be smaller than requested, including zero, to allow forward progress. Empty input returns no chunks. Lossy byte skipping is refused. If no complete unit fits, the call fails with `LIMIT_EXCEEDED` at the first uncovered position.
+- This API indexes one complete document in memory. Its working space grows with document length. The [collection streaming API](#streaming-a-document-collection) continues to enforce its own whole-document size cap.
+
+The clean suite passed 117 Java tests. The development replays checked independently encoded ranges and overlap on 750 documents assembled from the JSON inputs and 18 cases per JVM configuration using installed Llama 3.2, Qwen3 and gpt-oss vocabularies. The tests cover normalized text, malformed input, special spellings, Unicode graphemes, long blank-line runs and source reconstruction. Retrieval quality and throughput remain unmeasured.
+
 ## Streaming a document collection
 
 Given a prepared `Tokenizer tokenizer` and a local `Path directory`, the following example reads up to 32 independent UTF-8 documents per window, each up to 1 MiB. The enclosing method can throw `IOException`. The source determines order. Directory enumeration has no guaranteed sort order.

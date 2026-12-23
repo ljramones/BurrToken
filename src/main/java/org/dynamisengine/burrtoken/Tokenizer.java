@@ -217,6 +217,18 @@ public final class Tokenizer {
         return vocabulary == null ? EncoderPath.REFERENCE : vector ? EncoderPath.VECTOR : EncoderPath.SCALAR;
     }
 
+    /** Split individual source documents into independently budgeted, overlapping ranges. */
+    public TokenChunker chunker(int maxTokens, int overlapTokens, TokenChunker.Boundary boundary,
+                                EncodeOptions options) {
+        return new TokenChunker(this, maxTokens, overlapTokens, boundary, options);
+    }
+
+    // A cut inside a recognized literal would change the meaning of the two fragments.
+    String activeLiteral(int id, boolean parseSpecial) {
+        int type = types[id];
+        return type == 4 || parseSpecial && (type == CONTROL || type == 2) ? tokens[id] : null;
+    }
+
     /** Ordered batches of independent documents using the calling thread. */
     public TokenBatch batch() { return batch(1); }
 

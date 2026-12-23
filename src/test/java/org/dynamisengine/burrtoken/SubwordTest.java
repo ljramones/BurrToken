@@ -33,6 +33,12 @@ class SubwordTest {
         return TokenizerDefinition.experimentalUnigram(pieces, types, scores, 1, 2, 0);
     }
 
+    @Test void chunkRangesUseOriginalTextEvenWhenNormalizationLosesInformation() {
+        for (var t : List.of(bert(), Tokenizer.prepare(unigram())))
+            TokenChunkerTest.verify(t, "CAFÉ!  Unknown words.\n\nHELLO 中 a a a 🌊", 4, 1,
+                    TokenChunker.Boundary.PARAGRAPH, PLAIN);
+    }
+
     @Test void viterbiCanBeatTheLongestMatchAndBreakTies() {
         var t = Tokenizer.prepare(unigram());
         assertArrayEquals(new int[]{9, 8}, t.encode("abc", PLAIN));

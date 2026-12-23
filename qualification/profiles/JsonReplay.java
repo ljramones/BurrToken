@@ -51,6 +51,28 @@ public final class JsonReplay {
             return true;
         });
         if (delivered != n || encoded != n) throw new AssertionError("Stream length");
-        System.out.println(t.definitionId() + " inputs=" + n);
+        var chunker = t.chunker(14, 3, TokenChunker.Boundary.PARAGRAPH, options);
+        var encoder = t.newEncoder();
+        int checked = 0;
+        try {
+            for (int i = 0; i < n; i += 10) {
+                String source = String.join("\n\n", texts.subList(i, Math.min(i + 10, n)));
+                int previous = 0;
+                for (var c : chunker.split(source)) {
+                    var text = source.substring(c.utf16Start(), c.utf16End());
+                    int len = encoder.encode(text, options).length;
+                    if (c.utf16Start() > previous || c.utf16End() <= previous || len != c.tokens()
+                            || len > 14 || c.overlapTokens() > 3
+                            || encoder.count(source.substring(c.utf16Start(), previous), options) != c.overlapTokens())
+                        throw new AssertionError("chunk checks");
+                    previous = c.utf16End();
+                }
+                if (previous != source.length()) throw new AssertionError("chunk coverage");
+                checked++;
+            }
+        } finally {
+            encoder.clear();
+        }
+        System.out.println(t.definitionId() + " inputs=" + n + " chunkCases=" + checked);
     }
 }
