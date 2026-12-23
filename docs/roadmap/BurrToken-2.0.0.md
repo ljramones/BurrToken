@@ -16,16 +16,25 @@ Use `Tokenizer.load(path, expectedDefinitionId)` to enforce a trusted tokenizer 
 | Profile | Required configuration |
 | --- | --- |
 | Byte-level BPE | GPT-2 ByteLevel with regex and no added space prefix, or the exact Llama 3 split sequence with whole-word lookup. String and pair merge formats are accepted. |
+| Qwen-style BPE | Exact Qwen single-digit split followed by ByteLevel without regex or prefix. Requires end-of-text and uses im-end for EOS when declared. |
+| Experimental Mistral Tekken | Exact Unicode case-aware split followed by ByteLevel without regex or prefix. Requires `<s>` and `</s>`. Honors `ignore_merges`. |
+| Experimental Gemma-style BPE | Replace ASCII spaces with U+2581, no pre-tokenizer, ranked merges, all 256 byte fallback pieces, reverse replacement followed by ByteFallback and Fuse. Requires explicit `<unk>`, `<bos>` and `<eos>`. |
 | Experimental WordPiece | Uncased BERT with accent stripping, Chinese splitting, `##` continuations, 100-character limit and explicit PAD, UNK, CLS and SEP controls. |
 | Experimental Unigram | Metaspace with U+2581, always prepend, split enabled, an unknown ID and explicit end control. Repeated spaces are preserved. |
 
-Use trusted local files. JSON input is limited to 64 MiB, 32 nesting levels, four million values and 4,096 added tokens. The reader rejects duplicate keys, invalid UTF-8, unsupported pipelines, non-special additions, trimming rules, active padding or truncation and byte fallback. It never compiles file-supplied regexes. Supported added tokens must be literal, unnormalized specials. See the [profile checks](../../src/main/java/org/dynamisengine/burrtoken/HuggingFaceDefinition.java) for exact constraints.
+Use trusted local files. JSON input is limited to 64 MiB, 32 nesting levels, four million values and 4,096 added tokens. The reader rejects duplicate keys, invalid UTF-8, unsupported pipelines, non-special additions, trimming rules, active padding or truncation and byte fallback outside the specified Gemma pipeline. It never compiles file-supplied regexes. Supported added tokens must be literal, unnormalized specials. See the [profile checks](../../src/main/java/org/dynamisengine/burrtoken/HuggingFaceDefinition.java) for exact constraints.
 
 BurrToken keeps its own raw encoding, normalization and decoding contract. Pass `parseSpecial=true` for literal controls. Use `addBos` explicitly and append any required SEP or EOS yourself. Templates do not execute, pair processing and chat rendering are outside the loader. Llama uses begin-of-text and end-of-text controls. A GGUF configured for end-of-turn can have a different pin. GPT-2 uses end-of-text for both controls when present. Requesting BOS without a defined ID fails. WordPiece and Unigram JSON have separate identity schemas. Unicode edge cases, unknown pieces, overlapping controls and decoded spacing may differ from Hugging Face.
 
+Qwen and Tekken accept no normalization or a single NFC, NFD, NFKC or NFKD operation. Normalization runs after literal special matching and before splitting each remaining span. The selected form participates in the definition ID. Normalized profiles require full UTF-8 byte coverage. When normalization changes bytes, lossless alignment refuses to invent source offsets. Use the Java 25 runtime for the tested Unicode behavior.
+
+General JSON BPE treats only explicitly declared specials as controls. The GGUF rule that promotes certain token spellings would incorrectly promote an ordinary Qwen `</s>` vocabulary entry. The GPT-2 JSON profile now has a distinct identity from older development snapshots. Recheck its pin when upgrading. The Gemma JSON profile also has its own identity because merges can cross newlines.
+
 ### Offline JSON development replay
 
-The clean Java 25 build passed 89 tests. With a local Python installation of `tokenizers` 1.0.0, the [comparison](../../qualification/profiles/check-json.py) matched all 2,500 invented inputs for String IDs, UTF-8 IDs and both count paths. This includes 500 cases each for invented ByteLevel, WordPiece and Unigram definitions and 1,000 for a local Llama 3 JSON. The comparison disables automatic framing. It covers neither general Hugging Face equivalence nor performance.
+The clean Java 25 build passed 93 tests. With a local Python installation of `tokenizers` 1.0.0, the [comparison](../../qualification/profiles/check-json.py) matched all 5,500 invented inputs for String IDs, UTF-8 IDs and both count paths. This includes 500 cases each for invented ByteLevel, WordPiece, Unigram, Tekken, Gemma and four Qwen normalization configurations, plus 1,000 for a local Llama 3 JSON. The fixtures share inputs.
+
+A separate local development check reused the installed Qwen3 and Mistral Nemo GGUF vocabulary and merge tables in temporary JSON configurations. Both matched on 1,000 invented inputs each after correcting the control-token issue above. These conversions exercise larger tables. Original vendor JSON files for the three new families remain unverified. The comparison disables automatic framing. It covers neither general Hugging Face equivalence nor performance.
 
 After the offline build, run the following with the optional local Llama file. Omit the last argument to run just the invented fixtures.
 

@@ -19,6 +19,7 @@ final class SentencePieceEncoder {
     private final BitSet stripRight = new BitSet();
     private final int bos;
     private final boolean prefix;
+    private final boolean splitNewlines;
     private final SubwordSegmenter segmenter;
     private final int longest;
     private final int[] specialLengths;
@@ -30,6 +31,7 @@ final class SentencePieceEncoder {
         specialLengths = new int[tokens.length];
         bos = definition.bos();
         prefix = definition.addSpacePrefix();
+        splitNewlines = definition.gemma4() && !definition.jsonSubword();
         stops.set(definition.eos());
         for (int id : definition.stops()) stops.set(id);
         ids = HashMap.newHashMap(tokens.length);
@@ -221,7 +223,7 @@ final class SentencePieceEncoder {
             return;
         }
         String text = (prefix ? "▁" : "") + source.substring(start, end).replace(' ', '▁');
-        if (ranks == null) {
+        if (!splitNewlines) {
             merge(text, out);
             return;
         }

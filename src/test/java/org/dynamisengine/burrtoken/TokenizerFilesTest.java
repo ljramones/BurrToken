@@ -43,6 +43,82 @@ class TokenizerFilesTest {
                 """.formatted(special(0, "[PAD]"), special(1, "[UNK]"), special(2, "[CLS]"), special(3, "[SEP]"));
     }
 
+    private static String split(String regex, boolean tekken, String normalization) {
+        var tokens = new StringBuilder();
+        int extra = 256;
+        for (int b = 0; b < 256; b++) {
+            boolean visible = b >= 33 && b <= 126 || b >= 161 && b <= 172 || b >= 174;
+            tokens.append("\"\\u%04x\":%d,".formatted(visible ? b : extra++, b));
+        }
+        tokens.append("\"12\":256,\"abc\":257,\"</s>\":258");
+        String controls = tekken ? special(259, "<s>") + "," + special(258, "</s>")
+                : special(260, "<|endoftext|>") + "," + special(259, "<|im_end|>");
+        return """
+                {"version":"1.0","added_tokens":[%s],"normalizer":%s,
+                 "pre_tokenizer":{"type":"Sequence","pretokenizers":[
+                  {"type":"Split","pattern":{"Regex":"%s"},"behavior":"Isolated","invert":false},
+                  {"type":"ByteLevel","add_prefix_space":false,"use_regex":false}]},
+                 "decoder":{"type":"ByteLevel"},"model":{"type":"BPE","vocab":{%s},
+                 "ignore_merges":%s,"merges":[["1","2"]]}}
+                """.formatted(controls, normalization, regex.replace("\\", "\\\\"), tokens, tekken);
+    }
+
+    @Test void qwenNormalizesOrdinarySpansAndPinsTheForm() throws IOException {
+        String raw = split(Profile.QWEN_JSON, false, "null");
+        var plain = Tokenizer.load(write(raw));
+        String nfc = split(Profile.QWEN_JSON, false, "{\"type\":\"NFC\"}");
+        var t = Tokenizer.load(write(nfc));
+        assertNotEquals(plain.definitionId(), t.definitionId());
+        assertThrows(InvalidArgument.class, () -> Tokenizer.load(dir, plain.definitionId()));
+        assertArrayEquals(new int[]{195, 169, 259, 49, 50},
+                t.encode("e\u0301<|im_end|>12", new EncodeOptions(false, true)));
+        assertArrayEquals(new int[]{60, 47, 115, 62}, t.encode("</s>", new EncodeOptions(false, true)));
+        assertEquals(3, plain.count("e\u0301", PLAIN));
+        assertThrows(IllegalStateException.class, () -> TokenAlignment.of(t, "e\u0301", PLAIN));
+        try (var session = new TokenSession(t, PLAIN)) {
+            session.append("e");
+            session.append("\u0301");
+            assertArrayEquals(t.encode("é", PLAIN), session.ids());
+        }
+    }
+
+    @Test void tekkenRequiresOptInAndHonorsWholeWordSetting() throws IOException {
+        String json = split(Profile.TEKKEN_JSON, true, "null");
+        assertThrows(IOException.class, () -> Tokenizer.load(write(json)));
+        var t = Tokenizer.loadExperimental(dir);
+        assertArrayEquals(new int[]{257, 49, 50}, t.encode("abc12", PLAIN));
+        var merged = Tokenizer.loadExperimental(write(json.replace("\"ignore_merges\":true", "\"ignore_merges\":false")));
+        assertNotEquals(t.definitionId(), merged.definitionId());
+        assertArrayEquals(new int[]{97, 98, 99}, merged.encode("abc", PLAIN));
+    }
+
+    @Test void refusesUnrecognizedSplitAndNormalizer() {
+        assertThrows(IOException.class, () -> Tokenizer.load(write(split(".*", false, "null"))));
+        assertThrows(IOException.class, () -> Tokenizer.load(write(split(Profile.QWEN_JSON, false,
+                "{\"type\":\"Lowercase\"}"))));
+        assertThrows(IOException.class, () -> Tokenizer.load(write(split(Profile.QWEN_JSON, false,
+                "{\"type\":\"NFC\",\"extra\":true}"))));
+    }
+
+    @Test void gemmaUsesRawMergesAndCompleteByteFallback() throws IOException {
+        var vocab = new StringBuilder();
+        for (int i = 0; i < 256; i++) vocab.append("\"<0x%02X>\":%d,".formatted(i, i));
+        String json = """
+                {"version":"1.0","added_tokens":[%s,%s,%s],"normalizer":
+                {"type":"Replace","pattern":{"String":" "},"content":"▁"},
+                "pre_tokenizer":null,"decoder":{"type":"Sequence","decoders":[
+                 {"type":"Replace","pattern":{"String":"▁"},"content":" "},
+                 {"type":"ByteFallback"},{"type":"Fuse"}]},
+                "model":{"type":"BPE","unk_token":"<unk>","byte_fallback":true,
+                "vocab":{%s"▁":256,"a":257,"\\n":258,"\\na":259},"merges":[["\\n","a"]]}}
+                """.formatted(special(260, "<bos>"), special(261, "<eos>"), special(262, "<unk>"), vocab);
+        assertThrows(IOException.class, () -> Tokenizer.load(write(json)));
+        var t = Tokenizer.loadExperimental(dir);
+        assertArrayEquals(new int[]{256, 259, 195, 169}, t.encode(" \naé", PLAIN));
+        assertThrows(InvalidArgument.class, () -> Tokenizer.loadExperimental(write(json.replace("<0xFF>", "unused"))));
+        assertThrows(IOException.class, () -> Tokenizer.loadExperimental(write(json.replace("Fuse", "Strip"))));
+    }
+
     @Test void discoversAndPinsEitherMergeRepresentation() throws IOException {
         write(BYTE);
         Files.writeString(dir.resolve("config.json"), "ignored");

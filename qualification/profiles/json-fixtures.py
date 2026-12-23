@@ -32,3 +32,31 @@ write("byte", [], dict(type="BPE", vocab={s: i for i, s in enumerate(pieces)},
       merges=[["h", "e"], ["he", "l"], ["hel", "l"], ["hell", "o"]], ignore_merges=False,
       byte_fallback=False, fuse_unk=False, dropout=None, unk_token=None, continuing_subword_prefix=None,
       end_of_word_suffix=None), byte, byte)
+
+qwen = (r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}|"
+        r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+")
+tekken = (r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|"
+          r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*|"
+          r"\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+")
+for name, regex, controls in [("qwen", qwen, ["<|endoftext|>", "<|im_start|>", "<|im_end|>"]),
+                               ("tekken", tekken, ["<unk>", "<s>", "</s>"])]:
+    split = dict(type="Split", pattern={"Regex": regex}, behavior="Isolated", invert=False)
+    sequence = dict(type="Sequence", pretokenizers=[split, dict(byte, use_regex=False)])
+    vocab = controls + pieces + ["12", "aB", "Ba", "Ġa", "Ã©", "AB", "abc"]
+    model = dict(type="BPE", vocab={s: i for i, s in enumerate(vocab)},
+          merges=[["h", "e"], ["he", "l"], ["hel", "l"], ["hell", "o"], ["1", "2"],
+                  ["a", "B"], ["B", "a"], ["Ġ", "a"], ["Ã", "©"], ["A", "B"]],
+          ignore_merges=name == "tekken", byte_fallback=False, fuse_unk=False)
+    write(name, controls, model, sequence, byte, dict(type="NFC") if name == "qwen" else None)
+    if name == "qwen":
+        for form in ("NFD", "NFKC", "NFKD"):
+            write(form, controls, model, sequence, byte, dict(type=form))
+
+controls = ["<pad>", "<eos>", "<bos>", "<unk>"]
+vocab = controls + [f"<0x{i:02X}>" for i in range(256)] + ["▁", "a", "b", "▁a", "ab", "\n", "\na"]
+replace = dict(type="Replace", pattern={"String": " "}, content="▁")
+decoder = dict(type="Sequence", decoders=[dict(type="Replace", pattern={"String": "▁"}, content=" "),
+                                          dict(type="ByteFallback"), dict(type="Fuse")])
+write("gemma", controls, dict(type="BPE", vocab={s: i for i, s in enumerate(vocab)},
+      merges=[["▁", "a"], ["a", "b"], ["\n", "a"]], ignore_merges=False, byte_fallback=True,
+      fuse_unk=True, unk_token="<unk>"), None, decoder, replace)

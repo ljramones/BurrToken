@@ -77,13 +77,22 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
+        this(model, preTokenizer, flags, vocabulary, tokenTypes, merges, bos, eos, experimental, null);
+    }
+
+    static TokenizerDefinition jsonBpe(Profile profile, String[] tokens, int[] types, String[] merges, int bos, int eos) {
+        return new TokenizerDefinition("gpt2", profile.name, Map.of(), tokens, types, merges, bos, eos, false, profile);
+    }
+
+    private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
+            String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental, Profile json) {
         jsonSubword = false;
         unknown = -1;
         phi3 = false;
         scores = null;
         stops = null;
         boolean llama = !experimental && "gpt2".equals(model) && "llama-bpe".equals(preTokenizer);
-        profile = experimental ? Profile.experimental(preTokenizer, flags.get("clean_spaces"))
+        profile = json != null ? json : experimental ? Profile.experimental(preTokenizer, flags.get("clean_spaces"))
                 : llama || !"gpt2".equals(model) || preTokenizer == null ? null : Profile.GENERAL.get(preTokenizer);
         if (!llama && profile == null) {
             throw new InvalidArgument(UNSUPPORTED_RULE, "Unsupported tokenizer profile");
@@ -144,8 +153,17 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, String[] rawMerges, int bos, int eos,
                                 boolean prefix, boolean phi3, int[] stops) {
+        this(vocabulary, types, scores, rawMerges, bos, eos, prefix, phi3, stops, false);
+    }
+
+    static TokenizerDefinition jsonGemma(String[] tokens, int[] types, String[] merges, int bos, int eos) {
+        return new TokenizerDefinition(tokens, types, null, merges, bos, eos, false, false, new int[0], true);
+    }
+
+    private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, String[] rawMerges, int bos, int eos,
+                                boolean prefix, boolean phi3, int[] stops, boolean jsonGemma) {
         unknown = -1;
-        jsonSubword = false;
+        jsonSubword = jsonGemma;
         this.phi3 = phi3;
         if (vocabulary == null || types == null || (scores == null && rawMerges == null) || stops == null ||
                 vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
@@ -265,6 +283,7 @@ public final class TokenizerDefinition {
     int eos() { return eos; }
     Profile profile() { return profile; }
     String schema() {
+        if (jsonSubword && gemma4()) return "burr.hf-gemma-bpe.v1";
         if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v1" : "burr.hf-unigram.v1";
         if (wordPiece()) return WORDPIECE_SCHEMA;
         if (unigram()) return UNIGRAM_SCHEMA;

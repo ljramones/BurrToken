@@ -37,6 +37,10 @@ with tempfile.TemporaryDirectory() as directory:
     for name in ("bert", "unigram", "byte"):
         replay(tmp / (name + ".json"), ["a", "b", "hello", "s", "world", "ly", "🌊", "中", "café",
                " ", "  ", "\n", "!", "HELLO"], 500, name != "byte")
+    for name in ("qwen", "tekken", "gemma", "NFD", "NFKC", "NFKD"):
+        replay(tmp / (name + ".json"), ["a", "b", "abc", "aB", "Ba", "AB", "12", "hello", "é", "é",
+               "🌊", "中", "\n", " ", "  ", "!", "<|im_end|>", "<bos>", "</s>", "ﬁ", "Ｋ", "²"],
+               500, name in ("tekken", "gemma"))
     if len(sys.argv) == 2:
         replay(Path(sys.argv[1]), ["🌊", "a", " the", "été", "世界", "\n", "\r\n", "\t", "<|eot_id|>",
                "<|begin_of_text|>", "<|end_of_text|>", "𐐀", "1234", "'re", "🦊", "  ", "é", "!"], 1000, False)

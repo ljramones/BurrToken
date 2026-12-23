@@ -81,6 +81,45 @@ final class GeneralEncoder {
             }
         }
         if (eos >= 0) endOfGeneration.add(eos);
+        if (profile.unicodeSplit == null && profile != Profile.JSON_GPT2) applyGgufNames();
+        for (int b = 0; b < 256; b++) {
+            Integer id = ids.get(String.valueOf(BYTE_CHARS[b]));
+            byteIds[b] = id != null && types[id] == NORMAL ? id : -1;
+        }
+        boolean any = false, wide = false;
+        for (int b = 0; b < 256; b++) {
+            if (byteIds[b] >= 0) continue;
+            any |= b < 0x80 || (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
+            wide |= b >= 0x80 && (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
+        }
+        anyMissing = any;
+        wideMissing = wide;
+        if (profile.normalization != null && anyMissing)
+            throw new InvalidArgument(INVALID_DEFINITION, "Normalization requires complete UTF-8 byte coverage");
+        ranks = HashMap.newHashMap(merges.length);
+        merged = new int[merges.length];
+        for (int rank = 0; rank < merges.length; rank++) {
+            String rule = merges[rank];
+            int space = rule.indexOf(' ', 1);
+            if (space < 0 || space == rule.length() - 1) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Malformed merge");
+            // llama.cpp merges text and never checks a token's type, so a merge may reach a token it promoted by name.
+            Integer a = ids.get(rule.substring(0, space)), b = ids.get(rule.substring(space + 1)), ab = ids.get(rule.substring(0, space) + rule.substring(space + 1));
+            if (a == null || b == null || ab == null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Unresolved byte-level vocabulary component");
+            if (ranks.putIfAbsent(pair(a, b), rank) != null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Duplicate merge");
+            merged[rank] = ab;
+        }
+        var special = new ArrayList<Integer>();
+        for (int i = 0; i < tokens.length; i++) if (types[i] == CONTROL || types[i] == UNKNOWN || types[i] == USER_DEFINED) special.add(i);
+        special.sort((x, y) -> {
+            int length = Integer.compare(tokens[y].getBytes(StandardCharsets.UTF_8).length, tokens[x].getBytes(StandardCharsets.UTF_8).length);
+            return length != 0 ? length : Integer.compare(x, y);
+        });
+        specials = special.stream().mapToInt(Integer::intValue).toArray();
+        specialText = new byte[specials.length][];
+        for (int i = 0; i < specials.length; i++) specialText[i] = tokens[specials[i]].getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void applyGgufNames() {
         for (String[] group : NAMED) {
             var present = new ArrayList<Integer>();
             for (int k = 1; k < group.length; k++) {
@@ -116,39 +155,6 @@ final class GeneralEncoder {
             endOfGeneration.remove(slashS);
             types[slashS] = NORMAL;
         }
-        for (int b = 0; b < 256; b++) {
-            Integer id = ids.get(String.valueOf(BYTE_CHARS[b]));
-            byteIds[b] = id != null && types[id] == NORMAL ? id : -1;
-        }
-        boolean any = false, wide = false;
-        for (int b = 0; b < 256; b++) {
-            if (byteIds[b] >= 0) continue;
-            any |= b < 0x80 || (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
-            wide |= b >= 0x80 && (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
-        }
-        anyMissing = any;
-        wideMissing = wide;
-        ranks = HashMap.newHashMap(merges.length);
-        merged = new int[merges.length];
-        for (int rank = 0; rank < merges.length; rank++) {
-            String rule = merges[rank];
-            int space = rule.indexOf(' ', 1);
-            if (space < 0 || space == rule.length() - 1) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Malformed merge");
-            // llama.cpp merges text and never checks a token's type, so a merge may reach a token it promoted by name.
-            Integer a = ids.get(rule.substring(0, space)), b = ids.get(rule.substring(space + 1)), ab = ids.get(rule.substring(0, space) + rule.substring(space + 1));
-            if (a == null || b == null || ab == null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Unresolved byte-level vocabulary component");
-            if (ranks.putIfAbsent(pair(a, b), rank) != null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Duplicate merge");
-            merged[rank] = ab;
-        }
-        var special = new ArrayList<Integer>();
-        for (int i = 0; i < tokens.length; i++) if (types[i] == CONTROL || types[i] == UNKNOWN || types[i] == USER_DEFINED) special.add(i);
-        special.sort((x, y) -> {
-            int length = Integer.compare(tokens[y].getBytes(StandardCharsets.UTF_8).length, tokens[x].getBytes(StandardCharsets.UTF_8).length);
-            return length != 0 ? length : Integer.compare(x, y);
-        });
-        specials = special.stream().mapToInt(Integer::intValue).toArray();
-        specialText = new byte[specials.length][];
-        for (int i = 0; i < specials.length; i++) specialText[i] = tokens[specials[i]].getBytes(StandardCharsets.UTF_8);
     }
 
     static int byteOf(char c) {
@@ -276,6 +282,18 @@ final class GeneralEncoder {
     /** Split as llama.cpp's unicode_regex_split, then merge each word. */
     private void ordinary(String text, int first, int last, boolean skipMissing, IntList out) {
         String part = text.substring(first, last);
+        if (profile.unicodeSplit != null) {
+            if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
+            Matcher matcher = profile.unicodeSplit.matcher(part);
+            int start = 0;
+            while (matcher.find()) {
+                if (matcher.start() > start) unicodeWord(part, start, matcher.start(), first, skipMissing, out);
+                unicodeWord(part, matcher.start(), matcher.end(), first, skipMissing, out);
+                start = matcher.end();
+            }
+            if (start < part.length()) unicodeWord(part, start, part.length(), first, skipMissing, out);
+            return;
+        }
         int[] cps = part.codePoints().toArray();
         int[] charAt = new int[cps.length + 1];
         char[] standIn = new char[cps.length];
@@ -322,6 +340,19 @@ final class GeneralEncoder {
         for (int o = 0, start = 0; o < count; start += offsets[o++]) {
             if (offsets[o] > 0) word(cps, start, start + offsets[o], charAt, skipMissing, out);
         }
+    }
+
+    private void unicodeWord(String part, int start, int end, int offset, boolean skipMissing, IntList out) {
+        int[] cps = part.substring(start, end).codePoints().toArray();
+        int[] positions = null;
+        if (anyMissing) {
+            positions = new int[cps.length];
+            for (int i = 0, at = offset + start; i < cps.length; i++) {
+                positions[i] = at;
+                at += Character.charCount(cps[i]);
+            }
+        }
+        word(cps, 0, cps.length, positions, skipMissing, out);
     }
 
     private static int codePoint(boolean classes, int[] wideAt, int index) {

@@ -27,14 +27,18 @@ final class HuggingFaceDefinition {
             check(root.get(key) == null);
         var model = object(root.get("model"));
         String type = string(model.get("type"));
-        check(experimental ? type.equals("WordPiece") || type.equals("Unigram") : type.equals("BPE"));
+        check(type.equals("BPE") || experimental && (type.equals("WordPiece") || type.equals("Unigram")));
         var vocab = new HuggingFaceDefinition(model, list(root.getOrDefault("added_tokens", List.of())));
-        var pre = object(root.get("pre_tokenizer"));
         var decoder = object(root.get("decoder"));
+        if (experimental && type.equals("BPE") && Boolean.TRUE.equals(model.get("byte_fallback")))
+            return vocab.gemma(root, model, decoder);
+        var pre = object(root.get("pre_tokenizer"));
         if (type.equals("WordPiece")) return vocab.wordPiece(root, model, pre, decoder);
-        check(root.get("normalizer") == null);
-        if (type.equals("Unigram")) return vocab.unigram(root, model, pre, decoder);
-        return vocab.bpe(root, model, pre, decoder);
+        if (type.equals("Unigram")) {
+            check(root.get("normalizer") == null);
+            return vocab.unigram(root, model, pre, decoder);
+        }
+        return vocab.bpe(root, model, pre, decoder, experimental);
     }
 
     private HuggingFaceDefinition(Map<String, Object> model, List<?> added) throws IOException {
@@ -82,7 +86,8 @@ final class HuggingFaceDefinition {
     }
 
     private TokenizerDefinition bpe(Map<String, Object> root, Map<String, Object> model,
-                                    Map<String, Object> pre, Map<String, Object> decoder) throws IOException {
+                                    Map<String, Object> pre, Map<String, Object> decoder,
+                                    boolean experimental) throws IOException {
         keys(model, "type", "vocab", "merges", "dropout", "unk_token", "continuing_subword_prefix",
                 "end_of_word_suffix", "fuse_unk", "byte_fallback", "ignore_merges");
         for (String key : List.of("dropout", "unk_token", "continuing_subword_prefix", "end_of_word_suffix"))
@@ -90,18 +95,86 @@ final class HuggingFaceDefinition {
         check(off(model, "byte_fallback") && off(model, "fuse_unk"));
         check("ByteLevel".equals(decoder.get("type")));
         keys(decoder, "type", "trim_offsets", "add_prefix_space", "use_regex");
-        boolean llama = "Sequence".equals(pre.get("type"));
-        if (llama) {
+        boolean sequence = "Sequence".equals(pre.get("type"));
+        boolean qwen = false, tekken = false;
+        if (sequence) {
             keys(pre, "type", "pretokenizers");
             var stages = list(pre.get("pretokenizers"));
-            check(stages.size() == 2 && Map.of("type", "Split", "pattern", Map.of("Regex", LLAMA),
+            check(stages.size() == 2);
+            String regex = string(object(object(stages.getFirst()).get("pattern")).get("Regex"));
+            qwen = Profile.QWEN_JSON.equals(regex);
+            tekken = Profile.TEKKEN_JSON.equals(regex);
+            check(qwen || tekken || LLAMA.equals(regex));
+            check(Map.of("type", "Split", "pattern", Map.of("Regex", regex),
                     "behavior", "Isolated", "invert", false).equals(stages.getFirst()));
             pre = object(stages.getLast());
         }
+        boolean llama = sequence && !qwen && !tekken;
+        check(experimental == tekken);
+        check(qwen || tekken || root.get("normalizer") == null);
         keys(pre, "type", "trim_offsets", "add_prefix_space", "use_regex");
         check("ByteLevel".equals(pre.get("type")) && Boolean.FALSE.equals(pre.get("add_prefix_space"))
-                && Boolean.valueOf(!llama).equals(pre.getOrDefault("use_regex", true))
-                && Boolean.valueOf(llama).equals(model.getOrDefault("ignore_merges", false)));
+                && Boolean.valueOf(!sequence).equals(pre.getOrDefault("use_regex", true)));
+        Object whole = model.getOrDefault("ignore_merges", false);
+        check(whole instanceof Boolean && (tekken || whole.equals(llama)));
+        var merges = merges(model);
+        if (llama) {
+            int bos = control("<|begin_of_text|>");
+            checkTemplate(root, "<|begin_of_text|>", bos);
+            return new TokenizerDefinition("gpt2", "llama-bpe", Map.of(), tokens, types, merges,
+                    bos, control("<|end_of_text|>"));
+        }
+        if (tekken && root.get("post_processor") != null
+                && "TemplateProcessing".equals(object(root.get("post_processor")).get("type"))) {
+            checkTemplate(root, "<s>", control("<s>"));
+        } else if (root.get("post_processor") != null) {
+            var post = object(root.get("post_processor"));
+            check("ByteLevel".equals(post.get("type")));
+            keys(post, "type", "trim_offsets", "add_prefix_space", "use_regex");
+        }
+        if (qwen || tekken) {
+            var profile = Profile.json(tekken, (boolean) whole, normalization(root.get("normalizer")));
+            int bos = control(tekken ? "<s>" : "<|endoftext|>");
+            int eos = tekken ? control("</s>") : names.contains("<|im_end|>") ? control("<|im_end|>") : bos;
+            return TokenizerDefinition.jsonBpe(profile, tokens, types, merges, bos, eos);
+        }
+        int end = names.contains("<|endoftext|>") ? control("<|endoftext|>") : -1;
+        return TokenizerDefinition.jsonBpe(Profile.JSON_GPT2, tokens, types, merges, end, end);
+    }
+
+    private static java.text.Normalizer.Form normalization(Object normalizer) throws IOException {
+        if (normalizer == null) return null;
+        for (var form : java.text.Normalizer.Form.values())
+            if (Map.of("type", form.name()).equals(normalizer)) return form;
+        throw new IOException("Unsupported tokenizer normalization");
+    }
+
+    private TokenizerDefinition gemma(Map<String, Object> root, Map<String, Object> model,
+                                      Map<String, Object> decoder) throws IOException {
+        keys(model, "type", "vocab", "merges", "dropout", "unk_token", "continuing_subword_prefix",
+                "end_of_word_suffix", "fuse_unk", "byte_fallback", "ignore_merges");
+        check(model.get("dropout") == null && model.get("continuing_subword_prefix") == null
+                && model.get("end_of_word_suffix") == null && off(model, "ignore_merges")
+                && "<unk>".equals(model.get("unk_token")) && model.getOrDefault("fuse_unk", false) instanceof Boolean);
+        control("<unk>");
+        check(root.get("pre_tokenizer") == null);
+        check(Map.of("type", "Replace", "pattern", Map.of("String", " "), "content", "▁").equals(root.get("normalizer")));
+        check(Map.of("type", "Sequence", "decoders", List.of(
+                Map.of("type", "Replace", "pattern", Map.of("String", "▁"), "content", " "),
+                Map.of("type", "ByteFallback"), Map.of("type", "Fuse"))).equals(decoder));
+        int bos = control("<bos>");
+        checkTemplate(root, "<bos>", bos);
+        var fallback = java.util.regex.Pattern.compile("<0x[0-9A-F]{2}>");
+        for (int i = 0; i < tokens.length; i++) {
+            if (tokens[i].length() == 6 && fallback.matcher(tokens[i]).matches()) {
+                check(types[i] == 1);
+                types[i] = 6;
+            }
+        }
+        return TokenizerDefinition.jsonGemma(tokens, types, merges(model), bos, control("<eos>"));
+    }
+
+    private static String[] merges(Map<String, Object> model) throws IOException {
         var rules = list(model.get("merges"));
         check(rules.size() <= 1_000_000);
         var merges = new String[rules.size()];
@@ -116,20 +189,7 @@ final class HuggingFaceDefinition {
             }
             check(merges[i].indexOf(' ') > 0 && merges[i].indexOf(' ') == merges[i].lastIndexOf(' '));
         }
-        if (llama) {
-            int bos = control("<|begin_of_text|>");
-            checkTemplate(root, "<|begin_of_text|>", bos);
-            return new TokenizerDefinition("gpt2", "llama-bpe", Map.of(), tokens, types, merges,
-                    bos, control("<|end_of_text|>"));
-        }
-        if (root.get("post_processor") != null) {
-            var post = object(root.get("post_processor"));
-            check("ByteLevel".equals(post.get("type")));
-            keys(post, "type", "trim_offsets", "add_prefix_space", "use_regex");
-        }
-        int end = names.contains("<|endoftext|>") ? control("<|endoftext|>") : -1;
-        return new TokenizerDefinition("gpt2", "gpt-2", Map.of("clean_spaces", false),
-                tokens, types, merges, end, end);
+        return merges;
     }
 
     private static void checkTemplate(Map<String, Object> root, String name, int bos) throws IOException {

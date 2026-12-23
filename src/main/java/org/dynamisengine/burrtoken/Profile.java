@@ -85,6 +85,36 @@ final class Profile {
     /** Llama 3 through the general path, only to check the general path against the qualified one. */
     static final Profile LLAMA3 = new Profile("llama-bpe", true, true, -1, LLAMA3_RULE);
 
+    static final Profile JSON_GPT2 = new Profile("hf-gpt-2", false, false, PackedEncoder.GPT2_RULES, GPT2);
+
+    // These JSON profiles match Unicode scalars directly, without GGUF's collapsed classes.
+    static final String QWEN_JSON = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}|"
+            + " ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
+    static final String TEKKEN_JSON =
+            "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]*[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]+|"
+            + "[^\\r\\n\\p{L}\\p{N}]?[\\p{Lu}\\p{Lt}\\p{Lm}\\p{Lo}\\p{M}]+[\\p{Ll}\\p{Lm}\\p{Lo}\\p{M}]*|"
+            + "\\p{N}| ?[^\\s\\p{L}\\p{M}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
+
+    final Pattern unicodeSplit;
+    final java.text.Normalizer.Form normalization;
+
+    private Profile(String name, boolean wholeWords, String rule, java.text.Normalizer.Form normalization) {
+        this.name = name;
+        this.wholeWords = wholeWords;
+        cleanSpaces = false;
+        packed = -1;
+        rules = List.of(rule);
+        compiled = new Rule[0];
+        this.normalization = normalization;
+        unicodeSplit = Pattern.compile(rule, Pattern.UNICODE_CHARACTER_CLASS);
+    }
+
+    static Profile json(boolean tekken, boolean wholeWords, java.text.Normalizer.Form normalization) {
+        String suffix = normalization == null ? "none" : normalization.name();
+        return new Profile((tekken ? "hf-tekken-" : "hf-qwen-") + suffix, wholeWords,
+                tekken ? TEKKEN_JSON : QWEN_JSON, normalization);
+    }
+
     final String name;
     final boolean wholeWords;
     final boolean cleanSpaces;
@@ -97,6 +127,8 @@ final class Profile {
 
     private Profile(String name, boolean wholeWords, boolean cleanSpaces, int packed, String... rules) {
         this.name = name;
+        unicodeSplit = null;
+        normalization = null;
         this.packed = packed;
         this.wholeWords = wholeWords;
         this.cleanSpaces = cleanSpaces;
