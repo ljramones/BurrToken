@@ -253,7 +253,7 @@ final class GeneralEncoder {
         return out;
     }
 
-    /** Packed GPT-2, SmolLM2 and Qwen2. Match specials by priority across the entire slice,
+    /** Packed GPT-2, SmolLM2, Qwen2 and GPT-OSS. Match specials by priority across the entire slice,
      * including user-defined tokens when control parsing is off. A valid UTF-8 spelling
      * cannot start at a continuation byte or end inside a valid scalar. */
     void encodeUtf8(PackedEncoder packed, byte[] input, int offset, int length, int bos, EncodeOptions options) {
@@ -335,8 +335,11 @@ final class GeneralEncoder {
         }
         // Split before dropping bytes. A missing byte blocks merges across its position.
         while (from < end) {
-            int stop = profile.packed == PackedEncoder.QWEN2_RULES ? PackedEncoder.qwenEnd(bytes, from, end)
-                    : PackedEncoder.gptEnd(bytes, from, end, profile.packed == PackedEncoder.SMOLLM_RULES);
+            int stop = switch (profile.packed) {
+                case PackedEncoder.QWEN2_RULES -> PackedEncoder.qwenEnd(bytes, from, end);
+                case PackedEncoder.OSS_RULES -> PackedEncoder.ossEnd(bytes, from, end, false);
+                default -> PackedEncoder.gptEnd(bytes, from, end, profile.packed == PackedEncoder.SMOLLM_RULES);
+            };
             for (int id : merge(Arrays.copyOfRange(bytes, from, stop))) if (id >= 0) packed.append(id);
             from = stop;
         }

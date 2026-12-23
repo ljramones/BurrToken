@@ -58,7 +58,7 @@ class ProfileTest {
         String[] texts = {"x'S\u00E9", "x'S", "'S\u00E9", "x's\u00E9", "12345", "a 12345", "'S", "\u00E9'S\u00E9 34",
                 "", " ", "the 12345 the", "  the\n\n 1x2 ", "don't 's 'S x're", "\t the", "a\u00A0the", "\u00E9t\u00E9 2\u00B2",
                 " !!the  ", "the  ", "1 2  3", "\u4E2D\u6587 the", "HelloWorld 12 the", "x\r\n\r\n  y", "\uD83D\uDE00 the"};
-        for (String pre : List.of("gpt-2", "smollm", "qwen2")) {
+        for (String pre : List.of("gpt-2", "smollm", "qwen2", "gpt-4o")) {
             var tokenizer = prepare(pre);
             for (String text : texts) {
                 for (var options : List.of(new EncodeOptions(false, false), new EncodeOptions(true, true))) {

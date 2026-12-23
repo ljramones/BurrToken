@@ -40,7 +40,7 @@ final class Profile {
             "gpt-2", new Profile("gpt-2", false, true, PackedEncoder.GPT2_RULES, GPT2),
             "smollm", new Profile("smollm", false, false, PackedEncoder.SMOLLM_RULES, "\\p{N}", GPT2),
             "qwen2", new Profile("qwen2", false, false, PackedEncoder.QWEN2_RULES, QWEN2),
-            "gpt-4o", new Profile("gpt-4o", false, false, -1, GPT4O));
+            "gpt-4o", new Profile("gpt-4o", false, false, PackedEncoder.OSS_RULES, GPT4O));
 
     // Literal splitting expressions from the b12977 survey. Compile only on explicit opt-in.
     private static final class Survey {

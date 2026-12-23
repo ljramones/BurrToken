@@ -38,8 +38,8 @@ final class PackedEncoder {
     private static final int NONE = (1 << ORDER_BITS) - 1, EDGE = (1 << ID_BITS) - 1;
     private static final long MIX = 0x9e3779b97f4a7c15L, HIGH = 0x8080808080808080L;
     private static final int OTHER = 0, LETTER = 1, NUMBER = 2, SPACE = 3, NEWLINE = 4, QUOTE = 5, MULTI = 6, END = 7;
-    /** Splitting rules: Llama 3, GPT-2, SmolLM2 and GGUF Qwen2. */
-    static final int LLAMA3_RULES = 0, GPT2_RULES = 1, SMOLLM_RULES = 2, QWEN2_RULES = 3;
+    /** Splitting rules: Llama 3, GPT-2, SmolLM2, GGUF Qwen2 and GPT-OSS. */
+    static final int LLAMA3_RULES = 0, GPT2_RULES = 1, SMOLLM_RULES = 2, QWEN2_RULES = 3, OSS_RULES = 4;
     /** Places of the classes in each block of eight longs. The vector kernel finds letters in two parts. */
     static final int LETTERS = 0, CONTROLS = 1, MORE_LETTERS = 2, BREAKS = 3;
     static final int DIGITS = 4, QUOTES = 5, SPACES = 6, WIDE = 7;
@@ -281,6 +281,15 @@ final class PackedEncoder {
     }
 
     private int pieces(byte[] b, int n, int[] out, int size) {
+        if (vocabulary.rules == OSS_RULES) {
+            for (int start = 0; start < n;) {
+                int end = ossEnd(b, start, n, vector);
+                if (out.length - size < end - start + 8) out = more(size, end - start);
+                size = piece(b, start, end, out, size);
+                start = end;
+            }
+            return size;
+        }
         boolean qwen = vocabulary.rules == QWEN2_RULES;
         if (!qwen && vocabulary.rules != LLAMA3_RULES) return gptPieces(b, n, out, size);
         int blocks = (n + 128) >>> 6;
@@ -719,10 +728,66 @@ final class PackedEncoder {
     // Qwen uses llama.cpp's collapsed Unicode classes and a single number per piece.
     // Also called on validated, unpadded slices when missing bytes are explicitly skipped.
     static int qwenEnd(byte[] b, int start, int n) {
-        if (b[start] == '\'' && start + 1 < n) {
+        int contracted = contraction(b, start, n);
+        return contracted == start ? generalEnd(b, start, n, true) : contracted;
+    }
+
+    private static int contraction(byte[] b, int start, int n) {
+        if (start + 1 < n && b[start] == '\'') {
             int x = b[start + 1] | 32, y = start + 2 < n ? b[start + 2] | 32 : 0;
             if (x == 's' || x == 't' || x == 'm' || x == 'd') return start + 2;
             if (x == 'r' && y == 'e' || x == 'v' && y == 'e' || x == 'l' && y == 'l') return start + 3;
+        }
+        return start;
+    }
+
+    // o200k in llama.cpp b12977 runs on collapsed Unicode classes. Every non-ASCII
+    // letter or mark can participate in either case run. A mark can also be punctuation.
+    private static boolean ossLetter(byte[] b, int i) {
+        if (b[i] >= 0) return GptKinds.at(b, i) == LETTER;
+        return switch (CharacterTable.of(codePoint(b, i))) {
+            case CharacterTable.UPPER, CharacterTable.LOWER, CharacterTable.LETTER, CharacterTable.MARK -> true;
+            default -> false;
+        };
+    }
+
+    /** End of one GPT-OSS piece on a validated UTF-8 slice, with no padding required. */
+    static int ossEnd(byte[] b, int start, int n, boolean vector) {
+        int kind = GptKinds.at(b, start);
+        int next = start + GptKinds.width(b[start]);
+        if (kind == NUMBER) {
+            for (int digits = 1; digits < 3 && next < n && GptKinds.at(b, next) == NUMBER; digits++)
+                next += GptKinds.width(b[next]);
+            return next;
+        }
+        // An optional non-number prefix other than CR/LF may attach to the word.
+        int word = ossLetter(b, start) ? start : next;
+        if (b[start] != '\r' && b[start] != '\n' && word < n && ossLetter(b, word)) {
+            int i = word, lastDual = -1;
+            boolean lower = false;
+            while (i < n) {
+                if (b[i] < 0) {
+                    if (!ossLetter(b, i)) break;
+                    i += GptKinds.width(b[i]);
+                    lastDual = i;
+                } else {
+                    int c = b[i];
+                    if (c >= 'a' && c <= 'z') lower = true;
+                    else if (lower || c < 'A' || c > 'Z') break;
+                    i++;
+                    if (vector && n - i >= 16)
+                        i += VectorPlanes.caseRun(b, i, lower);
+                }
+            }
+            // The first alternative requires a lowercase match. If only uppercase
+            // ASCII follows the last dual-class scalar, backtrack to that scalar.
+            if (!lower && lastDual >= 0) i = lastDual;
+            return contraction(b, i, n);
+        }
+        if (kind == OTHER || b[start] == ' ' && next < n && GptKinds.at(b, next) == OTHER) {
+            while (next < n && GptKinds.at(b, next) == OTHER) next += GptKinds.width(b[next]);
+            while (next < n && (b[next] == '\r' || b[next] == '\n' || b[next] == '/')) next++;
+            return next;
         }
         return generalEnd(b, start, n, true);
     }

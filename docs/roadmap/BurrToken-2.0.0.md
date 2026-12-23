@@ -11,7 +11,7 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | Llama 3.2 1B Q4_K_M | Default, pinned, fresh scalar and vector checks. Llama 3.1 8B Q4_K_M has the same tokenizer pin and historical native evidence. | Direct on the tested packed path |
 | GPT-2, SmolLM2 | Default. Both passed fresh scalar and vector checks. SmolLM2 uses a converted vocabulary fixture. | Direct on the tested packed paths |
 | Qwen2 fixture, Qwen3 0.6B Q8_0 | Default, fresh scalar and vector checks. Qwen3 has a reference catalog pin. | Direct on the tested packed paths |
-| gpt-oss 20B MXFP4 | Default, pinned, fresh native checks. | Decode first |
+| gpt-oss 20B MXFP4 | Default, pinned, fresh scalar and vector checks. | Direct on the tested packed paths |
 | DeepSeek LLM, DeepSeek Coder, Qwen35, MPT, Refact, StarCoder | Experimental GGUF vocabulary fixtures, fresh native checks | Decode first |
 | Falcon | Experimental GGUF fixture. Native comparison requires explicit missing-byte skipping. | Decode first |
 | Earlier llama-bpe fixture | Experimental general encoder. The fixture lacks a required Llama 3.1 control. | Decode first |
@@ -22,6 +22,14 @@ A profile describes encoding rules. A catalog pin identifies a particular tokeni
 | Hugging Face JSON | See the [configuration table](#automatic-file-and-directory-loading). Twelve development fixtures passed 7,500 inputs. Vendor files and converted tables are distinct evidence. | Packed Llama and GPT-2 may use direct input. Inspect the actual path for the supplied options. |
 
 Use `ModelCatalog.experimentalSurveyModels()` with names such as `ggml-vocab-qwen35` and revision `b12977`. The eight entries are tokenizer fixtures. The default GGUF loader remains unchanged. Unrecognized profiles, arbitrary normalizers, standalone SentencePiece model files and missing metadata have no automatic fallback. An unpinned definition can support a rule without verifying a model revision.
+
+### Packed GPT-OSS GGUF
+
+Eligible GGUF vocabularies with the `gpt-4o` pre-tokenizer now use the packed scalar or vector encoder for String and direct UTF-8 input. The tested gpt-oss-20b MXFP4 tokenizer contains 201,088 entries and 446,189 merge rules. Its definition pin is unchanged. This result applies to the pinned local tokenizer and raw input options. It does not establish hosted model counts or chat framing.
+
+The splitter follows llama.cpp b12977's collapsed Unicode classes. ASCII case transitions, non-ASCII letters and marks, optional contractions, groups of up to three numbers, and slash or line-break suffixes affect piece boundaries. The vector path checks 16 ASCII bytes at a time within case runs. Unsupported vocabulary layouts retain the reference path.
+
+The [boundary tests](../../src/test/java/org/dynamisengine/burrtoken/PackedOssTest.java) compare the packed splitter with the reference regex directly, including 4,000 generated texts. The packaged [coverage replay](../../qualification/profiles/CoverageReplay.java) passed 16,000 GPT-OSS ID sequences, 32,000 decodes and 3,092 UTF-8 slice checks across scalar and vector modes. Both modes reached 68,783 distinct upper-range IDs. Each checked 69,884 complete upper-range spellings alone and inside a word. Another 132 entries contain partial UTF-8 sequences and were checked as raw pieces. All 279,536 complete-spelling comparisons matched the Java reference. No timing was collected.
 
 ### Packed Qwen2 and Qwen3 GGUF
 
@@ -480,7 +488,7 @@ The coverage audit above updates native reference results. Additional families, 
 
 ## Core contract
 
-BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Packed Llama, GPT-2, SmolLM2 and GGUF Qwen2 profiles support direct bytes. Other profiles may use strict decoding until a direct path qualifies.
+BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Packed Llama, GPT-2, SmolLM2, GGUF Qwen2 and GPT-OSS profiles support direct bytes. Other profiles may use strict decoding until a direct path qualifies.
 
 Aim to cover every model through verified tokenizer definitions. Track coverage by model revision, definition identity, rules, special IDs, options and reference implementation. The [current matrix](../../README.md#supported-tokenizer-families) defines the starting scope. Distinguish verified exact, supported rules with unverified model binding, unsupported rules and unavailable metadata. Expose the actual encoder path independently of correctness. Never guess a tokenizer from a model name.
 

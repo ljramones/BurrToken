@@ -58,6 +58,12 @@ final class VectorPlanes {
 
     private VectorPlanes() {}
 
+    /** Leading ASCII letters of the requested case in one complete 16-byte window. */
+    static int caseRun(byte[] bytes, int at, boolean lower) {
+        var relative = ByteVector.fromArray(BYTES, bytes, at).sub((byte) (lower ? 'a' : 'A'));
+        return relative.compare(jdk.incubator.vector.VectorOperators.UGT, (byte) 25).firstTrue();
+    }
+
     /** Three short passes in place. One long loop would pass the compiler's inlining limit and allocate vectors. */
     static void fill(byte[] b, int blocks, long[] planes) {
         flags(b, blocks * 8, planes);

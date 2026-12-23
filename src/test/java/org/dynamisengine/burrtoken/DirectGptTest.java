@@ -11,7 +11,7 @@ import static org.dynamisengine.burrtoken.TokenizerFailure.Code.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DirectGptTest {
-    private static final List<String> FAMILIES = List.of("gpt-2", "smollm", "qwen2");
+    private static final List<String> FAMILIES = List.of("gpt-2", "smollm", "qwen2", "gpt-4o");
 
     private static Tokenizer fixture(String pre, boolean missing, int bos) {
         var d = ProfileTest.definition(pre, Map.of(), missing, "ab", "bcde", "cdef", "é🌊", "!\u0004!");

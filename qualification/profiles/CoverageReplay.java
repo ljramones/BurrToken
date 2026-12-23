@@ -33,7 +33,7 @@ public final class CoverageReplay {
             case "smollm" -> 1834;
             default -> 0;
         };
-        boolean direct = List.of("llama-3.2", "gpt-2", "smollm", "qwen2", "qwen3").contains(name);
+        boolean direct = List.of("llama-3.2", "gpt-2", "smollm", "qwen2", "qwen3", "gpt-oss").contains(name);
         for (boolean parse : List.of(false, true)) {
             var options = new EncodeOptions(false, parse);
             if ((t.utf8Path(options) == Tokenizer.Utf8Path.DIRECT) != direct)
@@ -42,7 +42,7 @@ public final class CoverageReplay {
         System.out.println(name + " " + t.encoderPath() + " " + t.utf8Path(new EncodeOptions(false, false)));
         GemmaReplay.verify(dir, t, 4000, expectedRefusals != 0);
         if (direct) checkSlices(t);
-        if (name.equals("qwen2") || name.equals("qwen3")) checkWide(t);
+        if (name.equals("qwen2") || name.equals("qwen3") || name.equals("gpt-oss")) checkWide(t);
         if (expectedRefusals != 0) checkStrict(t, dir, expectedRefusals);
     }
 

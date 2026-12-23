@@ -311,7 +311,7 @@ public final class Tokenizer {
      * unit. The caller's array is neither changed nor referenced after the call. Each call has its own scratch space,
      * which is dropped, not zeroed, when it returns: use a {@link TokenEncoder} and {@link TokenEncoder#clear} to zero it.
      *
-     * <p>Packed Llama, GPT-2, SmolLM2 and GGUF Qwen2 can encode directly. See {@link #utf8Path} for the active path.
+     * <p>Packed Llama, GPT-2, SmolLM2, GGUF Qwen2 and GPT-OSS can encode directly. See {@link #utf8Path} for the active path.
      *
      * @throws IndexOutOfBoundsException if {@code offset} and {@code length} do not lie within {@code input}
      * @since 1.1.0
