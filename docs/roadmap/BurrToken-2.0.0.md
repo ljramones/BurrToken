@@ -2,6 +2,34 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Experimental SentencePiece BPE and Gemma 3
+
+The opt-in `TokenizerDefinition.experimentalSentencePiece` factory accepts ordered GGUF token strings, types, float scores, BOS and EOS IDs, the space-prefix setting and additional end-of-generation IDs. The versioned identity covers these inputs. The factory supports scored adjacent merges, space escaping, user-defined pieces, explicit controls and complete 256-byte fallback. Use the factory only for metadata known to follow those rules. Other normalizers, SentencePiece Unigram, Phi-specific whitespace handling and Gemma 4 raw-text BPE are outside this scope.
+
+The existing String, UTF-8, counting, session and decoding APIs use the reference implementation. UTF-8 slices are checked strictly and decoded before merging. Raw byte alignment fails closed for synthetic space prefixes or non-reversible transformations such as literal U+2581. Gemma 3 disables synthetic prefixes. With prefixes enabled, native decoding strips at most one initial space from the first token, including across streaming calls. A hidden leading control still occupies the first token position.
+
+[GemmaReplay](../../qualification/profiles/GemmaReplay.java) shows how to prepare the pinned `gemma-3-1b-it` / `Q4_K_M` vocabulary through `ModelCatalog.experimentalSentencePieceModels()`. This checks the effective tokenizer definition only. The default catalog and existing family selection remain unchanged.
+
+### Local correctness evidence, 23 December 2026
+
+The clean Java 25 build passed 66 tests. Packaged scalar, vector and count replays passed against the existing 1.1.0 conformance jar. The separate native vocabulary-only comparison used the installed llama.cpp 1.2.0 build 13368, commit `7b923e60a`. It does not replace qualification against b12977.
+
+| Gemma 3 check | Compared | Differences |
+| --- | ---: | ---: |
+| Input IDs with special parsing off and on | 20,868 | 0 |
+| One-shot and matching streamed outputs, both rendering choices | 41,736 | 0 |
+| Token bytes with special rendering off and on | 524,288 | 0 |
+| End-of-generation flags | 262,144 | 0 |
+
+The corpus contains 4,000 generated inputs, 20 fixed cases and all 6,414 control or user-defined spellings embedded in ordinary text. Input IDs were compared without automatic BOS. Unit tests also cover explicit BOS, prefix-enabled merging, tie order and overlapping special spellings using an invented vocabulary. Results apply only to the tested vocabulary and options. Performance remains unmeasured.
+
+After `./mvnw -o clean verify`, set the local installation prefixes and GGUF path and run the [offline replay](../../qualification/profiles/check-gemma.sh). It needs Java 25, Python 3, a C++17 compiler and installed llama.cpp and ggml headers and libraries. It creates temporary comparison files and removes them on exit.
+
+```sh
+LLAMA_PREFIX="$LLAMA_INSTALL" GGML_PREFIX="$GGML_INSTALL" \
+    sh qualification/profiles/check-gemma.sh "$GEMMA3_GGUF"
+```
+
 ## BT-006 through BT-009 · implementation follow-up
 
 ### Count without returning IDs
@@ -12,7 +40,7 @@ Sessions grow the byte buffer on demand and count the editable run without retai
 
 ### Experimental byte-level BPE
 
-`TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. SentencePiece and raw-text BPE still require separate implementations.
+`TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. Scored SentencePiece BPE has a separate experimental path above. Raw-text BPE remains open.
 
 [SurveyTest](../../src/test/java/org/dynamisengine/burrtoken/SurveyTest.java) records a differential check against the earlier Java survey implementation with its b12977 profile table and character flags. Each rule set used an invented vocabulary containing all bytes followed by all ordered byte pairs in numeric order. Each of 400 seeded inputs per profile contributes one byte of token count followed by little-endian 32-bit IDs to the SHA-256 digest. All 3,200 inputs matched. Full model vocabulary and native oracle qualification remain separate.
 

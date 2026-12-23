@@ -49,6 +49,7 @@ public final class Tokenizer {
     private final String definitionDigest, schema;
     /** Null for the qualified Llama 3.1 profile. */
     private final GeneralEncoder general;
+    private final SentencePieceEncoder spm;
     private final boolean cleanSpaces;
     /** Null when the definition does not fit the packed layout. */
     private final PackedEncoder.Vocabulary vocabulary;
@@ -83,6 +84,23 @@ public final class Tokenizer {
         schema = definition.schema();
         cleanSpaces = definition.cleanSpaces();
         vector = PackedEncoder.vectorModule();
+        if (definition.sentencePiece()) {
+            tokens = definition.vocabulary();
+            types = definition.tokenTypes();
+            bos = definition.bos();
+            eos = definition.eos();
+            spm = new SentencePieceEncoder(definition, tokens, types);
+            general = null;
+            tokenIds = null;
+            endOfText = endOfMessage = endOfTurn = -1;
+            mergeRanks = null;
+            mergedIds = null;
+            controls = null;
+            vocabulary = null;
+            definitionDigest = definition.identity();
+            return;
+        }
+        spm = null;
         if (definition.profile() != null) {
             general = new GeneralEncoder(definition.profile(), definition.vocabulary(), definition.tokenTypes(), definition.merges(), definition.eos());
             tokens = general.tokens;
@@ -197,6 +215,7 @@ public final class Tokenizer {
     public int vocabularySize() { return tokens.length; }
     public boolean isEndOfGeneration(int token) {
         if (token < 0 || token >= tokens.length) throw new UnknownId(0);
+        if (spm != null) return spm.isStop(token);
         if (general != null) return general.endOfGeneration.contains(token);
         return token==endOfText || token==endOfMessage || token==endOfTurn;
     }
@@ -335,6 +354,7 @@ public final class Tokenizer {
     int[] encode(PackedEncoder encoder, String text, EncodeOptions options) {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        if (spm != null) return spm.encode(text, options);
         if (general != null) return general.encode(text, bos, options, encoder);
         return encoder != null && fill(encoder, text, options) ? encoder.result() : encodeReference(text, options);
     }
@@ -342,6 +362,7 @@ public final class Tokenizer {
     int count(PackedEncoder encoder, String text, EncodeOptions options) {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        if (spm != null) return spm.count(text, options);
         if (general != null) return general.count(text, bos, options, encoder);
         return encoder != null && fill(encoder, text, options) ? encoder.count() : encodeReference(text, options).length;
     }
@@ -366,6 +387,7 @@ public final class Tokenizer {
 
     /** The original scalar implementation, kept to check the others. */
     int[] encodeReference(String text, EncodeOptions options) {
+        if (spm != null) return spm.encode(text, options);
         if (general != null) return general.encode(text, bos, options);
         var output=new ArrayList<Integer>();
         if (options.addBos()) output.add(bos);
@@ -389,6 +411,7 @@ public final class Tokenizer {
 
     byte[] tokenBytesAt(int token, boolean renderSpecial, long position) {
         if (token < 0 || token >= tokens.length) throw new UnknownId(position);
+        if (spm != null) return spm.tokenBytes(token, renderSpecial);
         if (general != null) return general.tokenBytes(token, renderSpecial);
         String piece=tokens[token];
         if (types[token]==CONTROL) return renderSpecial ? piece.getBytes(StandardCharsets.UTF_8) : new byte[0];
@@ -406,11 +429,19 @@ public final class Tokenizer {
         return new StreamDecoder(this, renderSpecial);
     }
 
+    boolean addsSpacePrefix() { return spm != null && spm.addsPrefix(); }
+
+    void writeDecoded(ByteArrayOutputStream out, int id, boolean renderSpecial, long index) {
+        byte[] piece = tokenBytesAt(id, renderSpecial, index);
+        int skip = index == 0 && addsSpacePrefix() && piece.length > 0 && piece[0] == ' ' ? 1 : 0;
+        out.write(piece, skip, piece.length - skip);
+    }
+
     /** Decode with the checkpoint's native punctuation/contraction cleanup. Incomplete UTF-8 is replaced with U+FFFD. Use tokenBytes for verbatim output. */
     public String decode(int[] ids, boolean renderSpecial) {
         var bytes=new ByteArrayOutputStream();
         if (ids == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing token sequence");
-        for (int i = 0; i < ids.length; i++) bytes.writeBytes(tokenBytesAt(ids[i], renderSpecial, i));
+        for (int i = 0; i < ids.length; i++) writeDecoded(bytes, ids[i], renderSpecial, i);
         if (!cleanSpaces) return bytes.toString(StandardCharsets.UTF_8);
         return bytes.toString(StandardCharsets.UTF_8)
                 .replace(" .",".").replace(" ?","?").replace(" !","!").replace(" ,",",")

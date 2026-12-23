@@ -37,6 +37,9 @@ public final class TokenizerDefinition {
             "add_sep_token", false, "add_space_prefix", false, "remove_extra_whitespaces", false,
             "normalizer.nfc", false, "normalizer.lowercase", false, "normalizer.strip_accents", false);
 
+    public static final String SPM_SCHEMA = "burr.spm-bpe.v1";
+    private final float[] scores;
+    private final int[] stops;
     private final String[] vocabulary;
     private final int[] tokenTypes;
     private final String[] merges;
@@ -68,6 +71,8 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
+        scores = null;
+        stops = null;
         boolean llama = "gpt2".equals(model) && "llama-bpe".equals(preTokenizer);
         profile = experimental ? Profile.experimental(preTokenizer, flags.get("clean_spaces"))
                 : llama || !"gpt2".equals(model) || preTokenizer == null ? null : Profile.GENERAL.get(preTokenizer);
@@ -104,6 +109,45 @@ public final class TokenizerDefinition {
         validateText(this.merges, count, TokenizerFailure.Unit.MERGE_RANK);
     }
 
+    /**
+     * Opt in to scored SentencePiece BPE with UTF-8 byte fallback and space escaping.
+     * Pass GGUF token types and explicitly identify any additional end-of-generation
+     * tokens. These are treated as controls. No other normalization is applied.
+     */
+    public static TokenizerDefinition experimentalSentencePiece(String[] vocabulary, int[] types,
+            float[] scores, int bos, int eos, boolean addSpacePrefix, int... additionalStops) {
+        return new TokenizerDefinition(vocabulary, types, scores, bos, eos, addSpacePrefix, additionalStops);
+    }
+
+    private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, int bos, int eos,
+                                boolean prefix, int[] stops) {
+        if (vocabulary == null || types == null || scores == null || stops == null ||
+                vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
+                vocabulary.length != types.length || types.length != scores.length || stops.length > types.length ||
+                bos < -1 || bos >= types.length || eos < 0 || eos >= types.length)
+            throw new InvalidArgument(INVALID_DEFINITION, "Invalid SentencePiece dimensions or controls");
+        this.vocabulary = vocabulary.clone();
+        this.tokenTypes = types.clone();
+        this.scores = scores.clone();
+        this.stops = java.util.Arrays.stream(stops).sorted().distinct().toArray();
+        this.bos = bos;
+        this.eos = eos;
+        for (int id : this.stops)
+            if (id < 0 || id >= types.length)
+                throw new InvalidArgument(INVALID_DEFINITION, "Invalid end token");
+        validateText(this.vocabulary, 0, TokenizerFailure.Unit.TOKEN_INDEX);
+        for (float value : this.scores)
+            if (!Float.isFinite(value)) throw new InvalidArgument(INVALID_DEFINITION, "Non-finite token score");
+        flags = Map.of("add_space_prefix", prefix);
+        merges = new String[0];
+        profile = null;
+    }
+
+    boolean sentencePiece() { return scores != null; }
+    float[] scores() { return scores.clone(); }
+    int[] stops() { return stops.clone(); }
+    boolean addSpacePrefix() { return flags.getOrDefault("add_space_prefix", false); }
+
     private static long validateText(String[] entries, long total, TokenizerFailure.Unit unit) {
         for (int index = 0; index < entries.length; index++) {
             String entry = entries[index];
@@ -132,14 +176,31 @@ public final class TokenizerDefinition {
     int bos() { return bos; }
     int eos() { return eos; }
     Profile profile() { return profile; }
-    String schema() { return profile == null ? SCHEMA : BPE_SCHEMA; }
+    String schema() { return sentencePiece() ? SPM_SCHEMA : profile == null ? SCHEMA : BPE_SCHEMA; }
     /** Whether decoding tidies spaces before punctuation, as llama.cpp's clean_spaces does. */
-    boolean cleanSpaces() { return profile == null || flags.getOrDefault("clean_spaces", profile.cleanSpaces); }
+    boolean cleanSpaces() {
+        return !sentencePiece() && (profile == null || flags.getOrDefault("clean_spaces", profile.cleanSpaces));
+    }
 
     String identity() {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (var out = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest))) {
+                if (sentencePiece()) {
+                    writeText(out, SPM_SCHEMA);
+                    out.writeInt(bos);
+                    out.writeInt(eos);
+                    out.writeBoolean(addSpacePrefix());
+                    out.writeInt(stops.length);
+                    for (int id : stops) out.writeInt(id);
+                    out.writeInt(vocabulary.length);
+                    for (int i = 0; i < vocabulary.length; i++) {
+                        writeText(out, vocabulary[i]);
+                        out.writeInt(tokenTypes[i]);
+                        out.writeFloat(scores[i]);
+                    }
+                    return HexFormat.of().formatHex(digest.digest());
+                }
                 if (profile != null) {
                     general(out);
                     return HexFormat.of().formatHex(digest.digest());

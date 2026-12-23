@@ -36,7 +36,7 @@ public final class StreamDecoder {
             if (committedIds == null) {
                 throw new InvalidArgument(TokenizerFailure.Code.MALFORMED_INPUT, "Missing committed IDs");
             }
-            for (int id : committedIds) bytes.writeBytes(tokenizer.tokenBytesAt(id, renderSpecial, tokenIndex++));
+            for (int id : committedIds) tokenizer.writeDecoded(bytes, id, renderSpecial, tokenIndex++);
             return emit(bytes.toByteArray(), false);
         } catch (RuntimeException failure) {
             close();

@@ -50,6 +50,13 @@ public final class ModelCatalog {
                         oracle, List.of())));
     }
 
+    /** Explicit opt-in. Only the vocabulary of this Gemma 3 variant has been replayed. */
+    public static ModelCatalog experimentalSentencePieceModels() {
+        return new ModelCatalog(List.of(new Binding(new Model("gemma-3-1b-it", "Q4_K_M"),
+                "burr.spm-bpe.v1:56953b4d2cc40617ada1ee2a2cc095983d0076830454445f47d8b1da0f22b622",
+                "llama.cpp b13368", List.of())));
+    }
+
     public ModelCatalog(List<Binding> bindings) {
         var index = new HashMap<Model, Binding>();
         for (var binding : bindings) {

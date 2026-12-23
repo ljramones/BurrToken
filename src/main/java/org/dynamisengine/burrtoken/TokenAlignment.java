@@ -32,6 +32,8 @@ public final class TokenAlignment {
 
     private static List<Span> align(Tokenizer tokenizer, byte[] bytes, int offset, int length,
                                     EncodeOptions options, int[] ids) {
+        if (length != 0 && tokenizer.addsSpacePrefix())
+            throw new IllegalStateException("Synthetic space prefixes cannot be aligned losslessly");
         var result = new ArrayList<Span>(ids.length);
         int at = offset, scalarByte = offset, units = 0, scalars = 0;
         for (int i = 0; i < ids.length; i++) {
