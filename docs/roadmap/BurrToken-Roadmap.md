@@ -1,5 +1,7 @@
 # BurrToken roadmap
 
+**23 December 2026 · [2.0.0 user guide](../User-Guide.md).** Version 2.0.0 follows the public 1.0.0 release and the locally staged 1.1.0 build. The supported alignment contract refuses non-reversible mappings. The performance comparison is a separate follow-up under the [paired evaluation plan](../../bench/evaluation/2.0.0.md). Earlier readiness notes describe their dated snapshots.
+
 **23 December 2026.** [2.0.0 release readiness review](BurrToken-2.0.0.md#release-readiness-review) at `aaf7d3a`. The 1.1.0 consumer replay passed on both runtime paths. Outstanding work includes a fresh Llama 3.1 file check, final artifact qualification and controlled performance evidence. Timing remains deferred and unscheduled.
 
 **23 December 2026.** `EvidencePlanner.selectWithDiagnostics` explains mandatory selections, exchanges, utility gains, omitted group costs, remaining tokens and bounded search truncation. All four strategies preserved the rendering sequence in regression tests. The clean build passed 160 tests and packaged planning checks passed on three vocabularies.
@@ -51,7 +53,7 @@ The order of dependencies is unchanged:
 | Burr 0.1.0 (`org.dynamisengine:burr`) | The qualified Llama 3.1 release | Published as GitHub release v0.1.0 (tag on `dd58e78`). A fresh download was byte-identical to the qualified staging | EI 0.4.0 pins it, from Phase 4 until Phase 5 |
 | BurrToken 0.2.0 (`org.dynamisengine:burrtoken`) | The packed encoder and the Vector API path. Llama 3.1 and 3.2 only | Published as GitHub release v0.2.0 (tag on `109b7cc`). Download verified. EI's full qualification was not run | No consumer has adopted it yet |
 | BurrToken 1.0.0 | Profiles: SmolLM2, GPT-2, Qwen3, gpt-oss. Package renamed to `org.dynamisengine.burrtoken` | Released 19 December as GitHub release v1.0.0. Download verified; EI's qualification command passed | Planned for EI Phase 5 and NNJava T4 |
-| BurrToken 1.1.0 | `encodeUtf8`: encoding directly from UTF-8 bytes, and its conformance checks | Released as GitHub release v1.1.0. Reviewed by Astra on 19 December | NNJava corpora, native bindings |
+| BurrToken 1.1.0 | `encodeUtf8`: encoding directly from UTF-8 bytes, and its conformance checks | Staged locally. Reviewed by Astra on 19 December | NNJava corpora, native bindings |
 | BurrToken 1.x | Qwen3 on the fast path, larger vocabularies; then SentencePiece (Gemma 3, Mistral) | Planned | EI Phase 6, then 10 |
 
 **EI's plan, agreed with Larry on 17 December 2026:**

@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>org.dynamisengine</groupId>
     <artifactId>burrtoken</artifactId>
-    <version>2.0.0-SNAPSHOT</version>
+    <version>2.0.0</version>
     <name>BurrToken</name>
     <description>Exact Java 25 tokenizer for language models</description>
     <url>https://github.com/ljramones/BurrToken</url>
@@ -17,7 +17,7 @@
         <maven.compiler.release>25</maven.compiler.release>
         <burr.source.revision>development</burr.source.revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2026-12-19T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-23T00:00:00Z</project.build.outputTimestamp>
     </properties>
     <dependencies>
         <dependency>

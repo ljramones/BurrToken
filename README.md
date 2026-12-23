@@ -1,10 +1,10 @@
 # BurrToken
 
-**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover [verified vocabulary coverage and UTF-8 paths](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit), local tokenizer loading, cross-model token comparison, incremental cited context assembly, token-aware chunking, bounded document streaming, ordered batches, model binding, prompt accounting, incremental edits, source alignment, token-level attribution and evidence selection. The installation examples below refer to 1.1.0.
+BurrToken **2.0.0** is a Java 25 library for encoding, decoding and counting tokens locally. Load a trusted tokenizer, check how much text fits and assemble evidence with source citations. The runtime uses only the JDK. You supply the vocabulary. No model inference or network service is required.
 
-BurrToken is a standalone Java 25 tokenizer for training and inference. It gives NNJava and ExpressoInference a common tokenization contract. Version 0.2.0 supports Llama 3.1 and 3.2. Its scalar and Vector API paths reproduce the pinned llama.cpp token IDs on the published conformance cases.
+[Install](#install) · [User guide](docs/User-Guide.md) · [Runnable Java example](examples/QuickStart.java) · [Tokenizer coverage](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit) · [Historical measurements](#speed)
 
-BurrToken was called Burr until 18 December 2026. Version 1.1.0 supports the Llama 3.1 and 3.2, SmolLM2, GPT-2, Qwen3 and gpt-oss tokenizers: see [supported tokenizer families](#supported-tokenizer-families). It adds `encodeUtf8`, which encodes UTF-8 bytes directly: see [UTF-8 input](#utf-8-input). From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`. The runtime jar is about 100 KB and needs nothing outside the JDK. Which consumers use which version, and how far each has been checked, is in [release and consumer status](#release-and-consumer-status).
+This release adds strict UTF-8 input, file loading, incremental edits, document processing and evidence planning over the published 1.0.0 API. Performance comparisons for 2.0.0 are pending. Earlier timings below apply only to the specified older builds.
 
 ## How BurrToken works
 
@@ -81,9 +81,8 @@ flowchart TB
 - **Two encoders, one answer.** A plain reference encoder serves every family. A fast encoder looks up whole words
   before merging, remembers words it has seen and merges several words side by side. It finds word boundaries 64 bytes
   at a time with bit operations and Java's Vector API. It is used only where BurrToken has shown, when
-  the tokenizer is prepared, that it cannot change a number. On new text it is 12 to 15 times faster than Burr 0.1.0's
-  step-by-step encoder.
-- **Small and self-contained.** One jar of about 100 KB, pure Java 25, no native code and no other libraries. The
+  the tokenizer is prepared, that it cannot change a number.
+- **Small and self-contained.** One runtime JAR, pure Java 25, no native code and no other libraries. The
   vocabulary comes from the model file the caller already has; BurrToken never ships one.
 - **Private by default.** A plain call forgets the text when it returns. An encoder that remembers words to save time
   belongs to one caller, and a shared word table is meant for one trusted job, such as a training run, never for
@@ -95,26 +94,32 @@ the [prior-art survey](docs/research/Burr-Tokenization-Prior-Art.md).
 
 ## Install
 
-BurrToken is published as [GitHub releases](https://github.com/ljramones/BurrToken/releases), not on Maven Central. Download `burrtoken-1.1.0-maven.zip` and `SHA256SUMS` from the [v1.1.0 release](https://github.com/ljramones/BurrToken/releases/tag/v1.1.0), then install it into your local Maven repository:
+Use JDK 25. Download the Maven archive and checksum file from [GitHub Releases](https://github.com/ljramones/BurrToken/releases/tag/v2.0.0). The distribution is outside Maven Central. With GitHub CLI and Maven, run in an empty directory.
 
 ```sh
-shasum -a 256 -c SHA256SUMS --ignore-missing
-unzip burrtoken-1.1.0-maven.zip
-cd burrtoken-1.1.0/repository/org/dynamisengine/burrtoken/1.1.0
-mvn install:install-file -Dfile=burrtoken-1.1.0.jar -DpomFile=burrtoken-1.1.0.pom
+gh release download v2.0.0 --repo ljramones/BurrToken -p burrtoken-2.0.0-maven.zip -p SHA256SUMS
+grep '  burrtoken-2.0.0-maven.zip$' SHA256SUMS | shasum -a 256 -c - &&
+  unzip burrtoken-2.0.0-maven.zip
+```
+
+After successful verification, install the runtime locally.
+
+```sh
+(cd burrtoken-2.0.0/repository/org/dynamisengine/burrtoken/2.0.0 &&
+  mvn install:install-file -Dfile=burrtoken-2.0.0.jar -DpomFile=burrtoken-2.0.0.pom)
 ```
 
 ```xml
 <dependency>
     <groupId>org.dynamisengine</groupId>
     <artifactId>burrtoken</artifactId>
-    <version>1.1.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
-From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`, and the conformance suite is `org.dynamisengine.burrtoken.conformance`. Code written for Burr 0.1.0 or BurrToken 0.2.0, which used `org.dynamisengine.burr`, moves by changing its imports (and, from 0.1.0, the artifactId). The API, the token IDs and the tokenizer identity strings (such as `burr.llama31-bpe.v1:…`) are unchanged, so a pinned identity still matches. Run with `--add-modules jdk.incubator.vector` to use the Vector API path; without it, BurrToken uses its scalar path and returns the same IDs.
+From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`, and the conformance suite is `org.dynamisengine.burrtoken.conformance`. Code written for Burr 0.1.0 or BurrToken 0.2.0, which used `org.dynamisengine.burr`, moves by changing its imports (and, from 0.1.0, the artifactId). Keep the existing definition pin for the same qualified tokenizer and options. Run with `--add-modules jdk.incubator.vector` to use the Vector API path; without it, BurrToken uses its scalar path and returns the same IDs.
 
-Upgrading from 1.0.0 needs no change: 1.1.0 only adds `encodeUtf8` and the failure unit `UTF8_INDEX`. One caution: an exhaustive `switch` over `TokenizerFailure.Unit` with no `default` branch no longer compiles against 1.1.0, and a copy compiled against 1.0.0 throws `MatchException` if a byte failure reaches it. Give such a switch a `default` branch.
+When upgrading from 1.0.0, check handling of the new `UTF8_INDEX` failure unit. An exhaustive `switch` over `TokenizerFailure.Unit` with no `default` branch no longer compiles against 2.0.0, and a copy compiled against 1.0.0 throws `MatchException` if a byte failure reaches it. Give such a switch a `default` branch.
 
 ## UTF-8 input
 
@@ -122,48 +127,46 @@ Upgrading from 1.0.0 needs no change: 1.1.0 only adds `encodeUtf8` and the failu
 
 - **Strict.** Malformed UTF-8 (RFC 3629: overlong forms, surrogates, values above U+10FFFF, cut-short sequences) is refused with `MALFORMED_INPUT`, never replaced. The failure's unit is `UTF8_INDEX`, and its position is the first byte of the bad sequence, counted from `offset`. Other failures, such as a missing byte in SmolLM2, also report a byte position.
 - **Bounds.** Only the slice is read. A slice outside the array throws `IndexOutOfBoundsException`. The caller's array is neither changed nor referenced after the call.
-- **Fast path.** Version 1.1.0 checks and encodes UTF-8 directly for packed Llama 3.1 and 3.2. The 2.0.0 development branch adds direct input for packed GPT-2, SmolLM2 and eligible Qwen2, Qwen3 and GPT-OSS GGUF vocabularies. Use `tokenizer.utf8Path(options)` in 2.0.0 to check whether the prepared encoder consumes bytes directly or decodes them strictly first.
+- **Fast path.** Version 1.1.0 checks and encodes UTF-8 directly for packed Llama 3.1 and 3.2. Version 2.0.0 adds direct input for packed GPT-2, SmolLM2 and eligible Qwen2, Qwen3 and GPT-OSS GGUF vocabularies. Use `tokenizer.utf8Path(options)` in 2.0.0 to check whether the prepared encoder consumes bytes directly or decodes them strictly first.
 - **What it keeps.** `Tokenizer.encodeUtf8` keeps nothing after the call. Its scratch space is dropped, not zeroed. A `TokenEncoder` keeps a copy of the text, even of a call that failed, until `clear()`, which zeroes its buffers. Buffers it outgrew earlier, and copies made by the garbage collector, are not zeroed, so `clear()` is not a secure erase.
 
 ## Build and verify
 
-Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-2.0.0-SNAPSHOT.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
+Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-2.0.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
 
-The application supplies the tokenizer data (vocabulary, token types and merges from the model's GGUF file). BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.1.0 release evidence](qualification/releases/1.1.0/README.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
+The application supplies a trusted tokenizer file or definition. BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.1.0 release evidence](qualification/releases/1.1.0/README.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
 
 ## Supported tokenizer families
 
-The released 1.1.0 library reads no model files itself. The caller passes the vocabulary, token types and merges from a GGUF file (or a
-`tokenizer.json`), and BurrToken chooses its rules from the file's `tokenizer.ggml.pre` name. Every family below gives the same
-IDs and text as llama.cpp b12977, the pinned reference, on 4,424 texts in several scripts, with special tokens parsed and
-not parsed. A file naming any other family is refused by name, never tokenized by guesswork.
+Use `Tokenizer.load(path)` with a supported local GGUF or tokenizer JSON configuration. The table lists the established GGUF families. Check the [full matrix](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit) for tested revisions, experimental loaders and limitations.
 
 | Family (`tokenizer.ggml.pre`) | Checked with these model files | Encoder | Since |
 |---|---|---|---|
 | `llama-bpe` | Llama 3.1 8B Instruct, Llama 3.2 1B Instruct | Fast (scalar and vector), qualified | 0.1.0 |
 | `smollm` | SmolLM2 135M | Fast (scalar and vector) | 1.0.0 |
 | `gpt-2` | GPT-2 (llama.cpp's test vocabulary) | Fast (scalar and vector) | 1.0.0 |
-| `qwen2` | Qwen3 0.6B | Reference | 1.0.0 |
-| `gpt-4o` | gpt-oss 20B | Reference | 1.0.0 |
+| `qwen2` | Qwen3 0.6B | Packed when eligible | 1.0.0 |
+| `gpt-4o` | gpt-oss 20B | Packed when eligible | 1.0.0 |
 
 Llama 3.2 has exactly the Llama 3.1 tokenizer and gets the same identity, so 0.1.0 already serves it. The fast encoder
 serves a family only when its own checks at preparation show that it cannot change an ID; other families use the
-reference encoder, which is about a tenth as fast.
+reference encoder.
 
 Some vocabularies, such as SmolLM2's, have no token for a few bytes. Text containing one is refused, so training data
 never loses text unnoticed; `EncodeOptions.skipMissingBytes` drops such bytes instead, as llama.cpp does.
 
-Planned: SentencePiece files (Gemma 3, Mistral, Llama 2) and Qwen3.5. See the [roadmap](docs/roadmap/BurrToken-Roadmap.md).
+See the [user guide](docs/User-Guide.md) for experimental SentencePiece and additional BPE profiles.
 How each family was checked: [qualification/profiles](qualification/profiles/README.md).
 
 ## Release and consumer status
 
-**19 December 2026.** Publishing a release, verifying its download, testing a consumer's adapter and the consumer accepting it are separate steps. This table shows which have happened.
+**23 December 2026.** Publishing a release, verifying its download, testing a consumer's adapter and the consumer accepting it are separate steps. This table shows which have happened.
 
 | Version | Published | Download verified | Consumer adapter tests | Consumer acceptance |
 | --- | --- | --- | --- | --- |
 | Burr 0.1.0 | Yes, 18 December ([v0.1.0](https://github.com/ljramones/BurrToken/releases/tag/v0.1.0)) | Yes, byte-identical to the qualified staging | ExpressoInference: Gates A–E passed on the staged bytes, 16 December, including all four live captures | EI 0.4.0 approved it on conditions, two of which are not yet recorded as met. EI 0.4.0 is not yet published |
-| BurrToken 1.1.0 | [v1.1.0](https://github.com/ljramones/BurrToken/releases/tag/v1.1.0) | Recorded in the [release evidence](qualification/releases/1.1.0/README.md) | None yet | None yet |
+| BurrToken 2.0.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.0.0) | See the release checksums | See release notes | Separate per consumer |
+| BurrToken 1.1.0 | Staged locally | [Qualification record](qualification/releases/1.1.0/README.md) | See record | Separate per consumer |
 | BurrToken 1.0.0 | Yes, 19 December ([v1.0.0](https://github.com/ljramones/BurrToken/releases/tag/v1.0.0)) | Yes, and installed into an empty Maven repository. EI's qualification command passed on the staged bytes | None yet | None yet. EI moves when its Phase 5 opens, changing its imports and artifactId |
 | BurrToken 0.2.0 | Yes, 18 December ([v0.2.0](https://github.com/ljramones/BurrToken/releases/tag/v0.2.0)) | Yes, and installed into an empty Maven repository | None yet | None yet. Superseded by 1.0.0 |
 
@@ -229,9 +232,9 @@ The design proposal (0.1, 16 December 2026) describes Burr’s architecture, its
 
 ## Project roadmap
 
-The [current roadmap](docs/roadmap/BurrToken-Roadmap.md) (updated 19 December 2026) shows each stage's owner, dependencies, status and evidence, and adds T8, native compilation. The [16 December proposal](docs/roadmap/Burr-Roadmap.md) ([PDF](docs/roadmap/Burr-Roadmap.pdf)) is the historical baseline. It holds the detailed criteria for T0–T7 and the checks ExpressoInference must pass before phase 5b-1. See also the [EI Phase 5x handoff](docs/roadmap/EI-5x-handoff.md).
+The [current roadmap](docs/roadmap/BurrToken-Roadmap.md) (updated 23 December 2026) shows each stage's owner, dependencies, status and evidence, and adds T8, native compilation. The [16 December proposal](docs/roadmap/Burr-Roadmap.md) ([PDF](docs/roadmap/Burr-Roadmap.pdf)) is the historical baseline. It holds the detailed criteria for T0–T7 and the checks ExpressoInference must pass before phase 5b-1. See also the [EI Phase 5x handoff](docs/roadmap/EI-5x-handoff.md).
 
-The 2.0.0 development branch supports [packed GPT-OSS GGUF](docs/roadmap/BurrToken-2.0.0.md#packed-gpt-oss-gguf), [packed Qwen2 and Qwen3 GGUF](docs/roadmap/BurrToken-2.0.0.md#packed-qwen2-and-qwen3-gguf) and opt-in SentencePiece profiles.
+Version 2.0.0 supports [packed GPT-OSS GGUF](docs/roadmap/BurrToken-2.0.0.md#packed-gpt-oss-gguf), [packed Qwen2 and Qwen3 GGUF](docs/roadmap/BurrToken-2.0.0.md#packed-qwen2-and-qwen3-gguf) and opt-in SentencePiece profiles.
 
 Work in development, not released:
 - [`feature/native`](https://github.com/ljramones/BurrToken/tree/feature/native) is T8: a native library built with GraalVM Native Image, a C interface and examples in C, C++, Python, Go and Rust. It is built and checked only on Apple-silicon Macs so far.

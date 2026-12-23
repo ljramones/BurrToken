@@ -1,10 +1,12 @@
 # BurrToken 2.0.0 design
 
+**23 December 2026 · [2.0.0 user guide](../User-Guide.md).** Version 2.0.0 follows the public 1.0.0 release and the locally staged 1.1.0 build. The supported alignment contract refuses non-reversible mappings. The performance comparison is a separate follow-up under the [paired evaluation plan](../../bench/evaluation/2.0.0.md). Earlier readiness notes describe their dated snapshots.
+
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
 ## Release readiness review
 
-**23 December 2026 · reviewed runtime `aaf7d3a`.** Keep 2.0.0 in development. The core and optional APIs are ready for qualification within the scope below. Freeze that scope before adding features. The [release gates](#release-gates) still require evidence on the final artifacts.
+**23 December 2026 · reviewed runtime `aaf7d3a`.** Keep 2.0.0 in development. The core and optional APIs are ready for qualification within the scope below. Freeze that scope before adding features. The [release gates](#original-release-gates) still require evidence on the final artifacts.
 
 | Goal | Implementation and regression evidence | Qualification boundary |
 | --- | --- | --- |
@@ -555,7 +557,9 @@ Run `./mvnw -o clean verify` with JDK 25 and cached dependencies. [Utf8Budget](.
 
 This greedy reference copies and recounts each candidate. It can take quadratic time and makes no optimality or throughput claim. It assumes a fixed literal wrapper. Dynamic templates require a fresh caller rendering. No trial classes ship in the runtime jar.
 
-## Release gates
+## Original release gates
+
+For 2.0.0 the owner moved performance measurement to a separate post-release evaluation. Correctness and reproducible packaging remain release requirements. Publish measurements against their exact JAR hashes. Any code improvements require a new version.
 
 - Replay pinned conformance, oracle and consumer checks on every retained profile. Require zero ID differences for both input forms. Check source and binary compatibility with 1.1.0 clients.
 - Freeze paired workloads and noise thresholds before timing. Compare the actual 1.1.0 and candidate jars on identical hardware with idle cores. Cover short requests, 4K and 32K documents, multilingual inputs, repeated edits, cold and reused encoders, scalar and vector. Report throughput, latency percentiles, allocation and retained memory separately by profile and input. Investigate any repeatable core regression beyond measured noise before release.
