@@ -1,0 +1,93 @@
+# BurrToken 2.0.0 design
+
+**23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
+
+## Development snapshot
+
+The `2.0.0-SNAPSHOT` jar adds five opt-in APIs. Its ordinary tokenizer entry points and all 25 original class files match staged 1.1.0. The published shared planner roadmap from `bb4e009` is carried forward. The new context budget never changes vocabulary IDs or creates learned tuples.
+
+### Model binding and prompt accounting
+
+Given a caller-loaded `TokenizerDefinition definition`, import `org.dynamisengine.burrtoken.*` and `java.util.*`.
+
+```java
+var model = new ModelCatalog.Model("Qwen3-0.6B", "Q8_0");
+var tokenizer = ModelCatalog.referenceModels().resolve(model, () -> definition).requireMatch();
+var budget = new Prompt.Budget(4096, 512);
+var prompt = new Prompt(Optional.empty(), false, List.of(
+        Prompt.Part.text("instruction", "Find the date.\n"),
+        Prompt.Part.text("evidence", "The ferry arrived on Monday.")));
+var report = prompt.account(tokenizer, budget);
+int[] ids = prompt.ids(tokenizer);
+if (report.remaining() < 0) throw new IllegalStateException("Over budget");
+```
+
+The reference catalog pins four tokenizer variants recorded in [profile qualification](../../qualification/profiles/README.md). A pin match verifies the effective tokenizer definition only. Callers verify weight provenance, model identity and template version separately. Construct a custom catalog with trusted, revision-specific bindings and aliases for additional models. A missing definition, unknown rules or a pin mismatch provides no tokenizer. Unpinned supported definitions remain available for exploratory raw encoding. Invalid definitions raise errors. The catalog performs no I/O.
+
+Use `Part.utf8(label, bytes, offset, length)` for complete, strictly valid byte slices. Each part owns a copy. Literal parts use parseSpecial=false with normal family rules including user-defined vocabulary items. Pass trusted template IDs with `Part.trustedId` only from validated template code. Choose either automatic BOS or an explicit initial BOS. The caller supplies a rendered template identity through the optional string. Without one the report is raw. Marginal costs depend on order, may be negative, and sum with the initial BOS count to the exact input size. Use `count` when only the total matters. Never assume a server adds no other tokens.
+
+### Editing and offsets
+
+`TokenSession` is single-owner. Use try-with-resources. `feed` accepts arbitrary UTF-8 chunk boundaries. A false result requires more bytes or `discardPending()` before reading IDs or making edits. Finish with end=true, even for a zero-length final chunk. An invalid edit leaves prior state intact. Replace a half-open byte interval with `replace` or `replaceUtf8`. Undo an append by replacing its interval with empty text. An inserted trusted ID seals prior tokens. Only the open run is re-encoded on later edits. Tiny chunks on long unsealed runs can still cost quadratic time. Buffer chunks when possible. Closing clears current buffers without guaranteeing secure erasure of historical copies.
+
+`TokenAlignment.ofUtf8` returns absolute half-open byte ranges in the backing array and slice-relative UTF-16 and scalar ranges. For String input use `of`. Character ranges include all intersecting scalars, so neighboring tokens can overlap in character coordinates. Inspect the partial flags before cutting text. Automatic BOS has a zero-length span. An explicitly parsed special consumes its actual spelling. Missing bytes, lossy options and non-reversible token mappings fail closed.
+
+### Evidence selection
+
+Supply authorized units in desired source order. Group inseparable evidence and citations under one ID. Dependencies must precede dependents. Mark required groups and provide a deterministic renderer that includes the complete wrapper for every selected ID list. The planner cannot verify authorization, source fidelity or the caller's template. The returned prompt retains the selected text. Avoid logging IDs, labels or reports containing private metadata.
+
+```java
+var groups = List.of(new EvidencePlanner.Group("date", 5, true, List.of()),
+        new EvidencePlanner.Group("detail", 2, false, List.of("date")));
+var evidence = Map.of("date", "Monday.\n", "detail", "The ferry was early.\n");
+var plan = EvidencePlanner.select(tokenizer, budget, groups, selected -> {
+    var parts = new ArrayList<Prompt.Part>();
+    parts.add(Prompt.Part.text("task", "When did the ferry arrive?\n"));
+    for (var id : selected) parts.add(Prompt.Part.text(id, evidence.get(id)));
+    return new Prompt(Optional.empty(), false, parts);
+}, EvidencePlanner.Strategy.EXACT);
+int[] selectedIds = plan.prompt().ids(tokenizer);
+```
+
+EXACT maximizes summed nonnegative utility over up to 12 optional groups after mandatory closure. It breaks ties by fewer tokens then first enumerated subset. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
+
+### Development verification, 23 December 2026
+
+- Offline Java 25 clean build passed 54 tests. This includes 24 independently enumerated six-group budgets, split UTF-8 chunks, invalid edits, randomized replacements, protected IDs and dynamic wrappers.
+- A consumer compiled against the staged 1.1.0 jar ran against the snapshot. Both scalar and vector replayed 2,660 pinned encodes, 5,320 decodes and 128,256 pieces per mode. Each of three UTF-8 paths per mode passed 2,660 pinned encodes, 3,094 String comparisons, 2,447 refusals and five range checks.
+- [PlanningReplay](../../qualification/profiles/PlanningReplay.java) checked 20 invented cases each on the recorded Llama 3.2, Qwen3 and gpt-oss vocabularies. This is an internal comparison with full encoding. The existing [oracle results](../../qualification/profiles/README.md) are historical.
+- Run the following after an offline build with the three trusted local GGUF paths set. Only tokenizer metadata is needed.
+
+```sh
+out=$(mktemp -d)
+javac -cp target/classes -d "$out" qualification/profiles/ProfileCheck.java qualification/profiles/PlanningReplay.java
+java -cp "target/classes:$out" org.dynamisengine.burrtoken.PlanningReplay "$LLAMA32" "$QWEN3" "$GPT_OSS"
+```
+
+Fresh all-family native oracle qualification, additional tokenizer families, real consumer adoption and controlled performance measurements remain open. No speedup or universal coverage is claimed.
+
+## Core contract
+
+BurrToken remains a standalone, high-performance Java 25 tokenizer. Keep the JDK-only core, existing Java and module names, original APIs, packed scalar and vector paths, reference paths, reusable encoder and optional word table. Tokenizer-only users must pay no planner, metadata lookup, tracing or alignment cost. Keep both String and UTF-8 slice inputs first-class on Tokenizer and TokenEncoder. Preserve strict byte positions relative to the slice, recovery after errors and clear(). Llama supports direct bytes today. Other profiles may use strict decoding until a direct path qualifies.
+
+Aim to cover every model through verified tokenizer definitions. Track coverage by model revision, definition identity, rules, special IDs, options and reference implementation. The [current matrix](../../README.md#supported-tokenizer-families) defines the starting scope. Distinguish verified exact, supported rules with unverified model binding, unsupported rules and unavailable metadata. Expose the actual encoder path independently of correctness. Never guess a tokenizer from a model name.
+
+## Original delivery goals
+
+1. **BT-001 · Resolution and coverage.** Resolve caller-supplied metadata to an immutable prepared tokenizer with expected definition identity. Keep container readers and registries optional and offline. Test aliases, conflicting metadata and unknown profiles. Prioritize SentencePiece families and new Qwen variants against pinned oracles. Require exact IDs, control handling and byte errors before advertising each revision.
+2. **BT-002 · Accounting.** Accept caller-rendered input, exact options, definition and template identity. Report whole-input count, required overhead, signed marginal costs in declared order, output reserve and remaining space. Include BOS once according to options. Keep trusted control IDs separate from literal evidence. A missing chat template permits a raw input count only. The inference engine owns rendering and actual usage reporting.
+3. **BT-003 · Incremental counting.** Establish full re-encoding as the reference. Reuse prefixes only at proven stable boundaries for each profile. Fall back to recounting when uncertain. Compare every append, replacement and rollback with a fresh encode, including partial UTF-8 chunks, special strings, long runs and changed suffixes. Test exact token IDs as well as totals.
+4. **BT-004 · Source alignment.** Offer opt-in half-open UTF-8 byte ranges with explicit UTF-16 and code point projections. Mark partial scalars, inserted tokens and non-invertible normalization. Preserve source offsets across slicing. Validate multilingual text, combining marks, emoji and byte fallback. Consumers own citations, permissions and source provenance.
+5. **BT-005 · Evidence selection.** Accept complete, authorized units, caller priorities, mandatory groups, dependencies and output reserve. Return selected and omitted IDs, reasons and exact final cost. Require a feasible mandatory rendering. Keep ties deterministic and verify the final rendering after every selection. Compare heuristics against exhaustive small cases and report missed utility. Keep the shared dynamic tuple planner independent. Its rule budget and the model context limit have different units.
+
+## Earlier test-only UTF-8 trial
+
+Run `./mvnw -o clean verify` with JDK 25 and cached dependencies. [Utf8Budget](../../src/test/java/org/dynamisengine/burrtoken/Utf8Budget.java) and [EncoderTest](../../src/test/java/org/dynamisengine/burrtoken/EncoderTest.java) exercise BT-002 and BT-005 using invented byte slices. Required prefix and suffix surround priority-ordered optional units. Each unit carries its separators. The trial validates complete slices, uses TokenEncoder.encodeUtf8, refuses lossy or parsed-control inputs and clears scratch state. Adding a unit can cost zero when tokens merge at its boundary.
+
+This greedy reference copies and recounts each candidate. It can take quadratic time and makes no optimality or throughput claim. It assumes a fixed literal wrapper. Dynamic templates require a fresh caller rendering. No trial classes ship in the runtime jar.
+
+## Release gates
+
+- Replay pinned conformance, oracle and consumer checks on every retained profile. Require zero ID differences for both input forms. Check source and binary compatibility with 1.1.0 clients.
+- Freeze paired workloads and noise thresholds before timing. Compare the actual 1.1.0 and candidate jars on identical hardware with idle cores. Cover short requests, 4K and 32K documents, multilingual inputs, repeated edits, cold and reused encoders, scalar and vector. Report throughput, latency percentiles, allocation and retained memory separately by profile and input. Investigate any repeatable core regression beyond measured noise before release.
+- Measure optional features separately. Check budget compliance, evidence retention, source fidelity and end-to-end cost. Publish model coverage gaps and distinguish reference counts from observed provider usage. Keep private input and prompts out of receipts.

@@ -1,5 +1,7 @@
 # BurrToken implementation status
 
+**23 December 2026.** [2.0.0 development snapshot](../roadmap/BurrToken-2.0.0.md) builds on 1.1.0. Five opt-in APIs passed 54 tests and packaged scalar and vector replay. Release qualification remains open.
+
 **18 December 2026.** Burr 0.1.0 and BurrToken 0.2.0 are published as [GitHub releases](https://github.com/ljramones/BurrToken/releases). A fresh download of each was verified against its reviewed checksums. The repository was renamed from `ljramones/Burr` to `ljramones/BurrToken`; the old address redirects. The current plan is the [BurrToken roadmap](../roadmap/BurrToken-Roadmap.md). The [16 December checkpoint](#history--16-december-2026-checkpoint) below is kept as history.
 
 ## By version

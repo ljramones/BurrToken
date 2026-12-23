@@ -575,4 +575,46 @@ class EncoderTest {
         assertArrayEquals(expected, encoder.encode(text, EncodeOptions.RAW));
         encoder.clear();
     }
+
+    private static Utf8Budget.Slice slice(String text) {
+        byte[] bytes = ("!" + text + "!").getBytes(StandardCharsets.UTF_8);
+        return new Utf8Budget.Slice(bytes, 1, bytes.length - 2);
+    }
+
+    @Test void utf8BudgetIncludesSuffixReserveAndOneBos() {
+        var options = EncodeOptions.RAW;
+        int exact = tokenizer.encode("é中🚀?", options).length;
+        var plan = Utf8Budget.plan(tokenizer, slice("é"), List.of(slice("X".repeat(100)), slice("中🚀")),
+                slice("?"), exact + 7, 7, options);
+        assertEquals(List.of(1), plan.selected());
+        assertEquals(exact, plan.inputTokens());
+        assertEquals(0, plan.remaining());
+        assertEquals(tokenizer.definitionId(), plan.definitionId());
+        assertThrows(IllegalArgumentException.class, () ->
+                Utf8Budget.plan(tokenizer, slice("é"), List.of(), slice("?"), 7, 7, options));
+    }
+
+    @Test void budgetAccountsForMergesAcrossSlices() {
+        assertEquals(1, tokenizer.encode("at", PLAIN).length);
+        var plan = Utf8Budget.plan(tokenizer, slice("a"), List.of(slice("t")), slice(""), 1, 0, PLAIN);
+        assertEquals(List.of(0), plan.selected());
+        assertEquals(List.of(0), plan.deltas());
+        assertEquals(1, plan.baseTokens());
+    }
+
+    @Test void budgetRejectsSplitScalarsAndUnsafeOptions() {
+        byte[] bytes = "xé".getBytes(StandardCharsets.UTF_8);
+        var bad = assertThrows(IllegalArgumentException.class, () -> Utf8Budget.plan(tokenizer,
+                new Utf8Budget.Slice(bytes, 1, 1), List.of(), new Utf8Budget.Slice(bytes, 2, 1), 10, 0, PLAIN));
+        var failure = assertInstanceOf(TokenizerFailure.class, bad);
+        assertEquals(TokenizerFailure.Unit.UTF8_INDEX, failure.unit());
+        assertEquals(0, failure.position());
+        for (var options : List.of(CONTROLS, new EncodeOptions(false, false, true)))
+            assertThrows(IllegalArgumentException.class, () ->
+                    Utf8Budget.plan(tokenizer, slice(""), List.of(), slice(""), 10, 0, options));
+    }
+
+    @Test void incrementalDirectUtf8() {
+        PlanningTest.checkSplits(tokenizer);
+    }
 }

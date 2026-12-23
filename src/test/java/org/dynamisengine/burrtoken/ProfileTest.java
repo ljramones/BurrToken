@@ -13,7 +13,7 @@ class ProfileTest {
     private static final String G = "Ġ"; // the byte-level form of a space
 
     /** Bytes, a few merges, an end token, a user-defined token, and optionally no token for byte 4. */
-    private static TokenizerDefinition definition(String pre, Map<String, Boolean> flags, boolean missingByte, String... extra) {
+    static TokenizerDefinition definition(String pre, Map<String, Boolean> flags, boolean missingByte, String... extra) {
         var tokens = new ArrayList<String>();
         int next = 256;
         for (int b = 0; b < 256; b++) {

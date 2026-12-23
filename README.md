@@ -1,5 +1,7 @@
 # BurrToken
 
+**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover optional model binding, prompt accounting, incremental edits, source alignment and evidence selection. The installation examples below refer to 1.1.0.
+
 BurrToken is a standalone Java 25 tokenizer for training and inference. It gives NNJava and ExpressoInference a common tokenization contract. Version 0.2.0 supports Llama 3.1 and 3.2. Its scalar and Vector API paths reproduce the pinned llama.cpp token IDs on the published conformance cases.
 
 BurrToken was called Burr until 18 December 2026. Version 1.1.0 supports the Llama 3.1 and 3.2, SmolLM2, GPT-2, Qwen3 and gpt-oss tokenizers: see [supported tokenizer families](#supported-tokenizer-families). It adds `encodeUtf8`, which encodes UTF-8 bytes directly: see [UTF-8 input](#utf-8-input). From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`. The runtime jar is about 100 KB and needs nothing outside the JDK. Which consumers use which version, and how far each has been checked, is in [release and consumer status](#release-and-consumer-status).
@@ -125,7 +127,7 @@ Upgrading from 1.0.0 needs no change: 1.1.0 only adds `encodeUtf8` and the failu
 
 ## Build and verify
 
-Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-1.1.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
+Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-2.0.0-SNAPSHOT.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
 
 The application supplies the tokenizer data (vocabulary, token types and merges from the model's GGUF file). BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.1.0 release evidence](qualification/releases/1.1.0/README.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
 

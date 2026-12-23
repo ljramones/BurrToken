@@ -1,0 +1,55 @@
+package org.dynamisengine.burrtoken;
+
+import java.nio.file.Path;
+import java.util.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** Development replay on trusted local GGUF vocabularies, without model inference. */
+public final class PlanningReplay {
+    public static void main(String[] args) throws Exception {
+        for (String file : args) {
+            var kv = ProfileCheck.gguf(Path.of(file));
+            var flags = new TreeMap<String, Boolean>();
+            for (String key : List.of("add_bos_token", "add_eos_token", "clean_spaces"))
+                if (kv.get("ggml." + key) instanceof Long v) flags.put(key, v != 0);
+            String pre = (String) kv.get("ggml.pre");
+            var def = new TokenizerDefinition((String) kv.get("ggml.model"), pre, flags,
+                    (String[]) kv.get("ggml.tokens"),
+                    Arrays.stream((long[]) kv.get("ggml.token_type")).mapToInt(Math::toIntExact).toArray(),
+                    (String[]) kv.get("ggml.merges"), Math.toIntExact((long) kv.get("ggml.bos_token_id")),
+                    Math.toIntExact((long) kv.get("ggml.eos_token_id")));
+            var model = switch (pre) {
+                case "llama-bpe" -> new ModelCatalog.Model("Llama-3.2-1B-Instruct", "Q4_K_M");
+                case "qwen2" -> new ModelCatalog.Model("Qwen3-0.6B", "Q8_0");
+                case "gpt-4o" -> new ModelCatalog.Model("gpt-oss-20b", "MXFP4");
+                default -> throw new IllegalArgumentException("Unexpected fixture");
+            };
+            var t = ModelCatalog.referenceModels().resolve(model, () -> def).requireMatch();
+            int cases = 0;
+            for (String text : List.of("", " the", "🌊é東京", "A\r\nB", "<|endoftext|>", "<|eot_id|>",
+                    "<|channel|>", "<|im_start|>", "1234567890", "abc".repeat(1500))) {
+                byte[] bytes = text.getBytes(UTF_8);
+                for (boolean special : List.of(false, true)) {
+                    var options = new EncodeOptions(false, special);
+                    int[] expected = t.encode(text, options);
+                    var spans = TokenAlignment.ofUtf8(t, bytes, 0, bytes.length, options);
+                    if (!Arrays.equals(expected, spans.stream().mapToInt(TokenAlignment.Span::id).toArray()))
+                        throw new AssertionError("alignment");
+                    try (var session = new TokenSession(t, options)) {
+                        int split = bytes.length / 2;
+                        session.feed(bytes, 0, split, false);
+                        session.feed(bytes, split, bytes.length - split, true);
+                        if (!Arrays.equals(expected, session.ids())) throw new AssertionError("incremental");
+                    }
+                    if (!special) {
+                        var prompt = new Prompt(Optional.empty(), false, List.of(Prompt.Part.text("body", text)));
+                        if (prompt.account(t, new Prompt.Budget(expected.length, 0)).remaining() != 0)
+                            throw new AssertionError("accounting");
+                    }
+                    cases++;
+                }
+            }
+            System.out.println(pre + " " + t.definitionId() + " cases=" + cases);
+        }
+    }
+}

@@ -1,0 +1,131 @@
+package org.dynamisengine.burrtoken;
+
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.util.Arrays;
+import java.util.Objects;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/**
+ * Single-owner incremental encoder. Explicit caller-inserted IDs seal the preceding
+ * text. Edits within the open text always re-encode it, including cross-edit merges.
+ * Byte indexes are relative to the open text. Failed edits leave the session unchanged.
+ */
+public final class TokenSession implements AutoCloseable {
+    private final Tokenizer tokenizer;
+    private final TokenEncoder encoder;
+    private final EncodeOptions options;
+    private int[] sealed = {}, open = {};
+    private byte[] text = {}, pending = {};
+    private boolean closed;
+
+    public TokenSession(Tokenizer tokenizer, EncodeOptions options) {
+        if (options.addBos() && tokenizer.bosTokenId() < 0) throw new IllegalArgumentException("Missing BOS");
+        this.tokenizer = tokenizer;
+        this.options = TokenAlignment.lossless(options);
+        encoder = tokenizer.newEncoder();
+        open = encoder.encode("", options);
+    }
+
+    private void ready() {
+        if (closed || pending.length != 0) throw new IllegalStateException("Closed or incomplete UTF-8");
+    }
+
+    public int count() {
+        ready();
+        return Math.addExact(sealed.length, open.length);
+    }
+
+    public int[] ids() {
+        int[] result = Arrays.copyOf(sealed, count());
+        System.arraycopy(open, 0, result, sealed.length, open.length);
+        return result;
+    }
+
+    public int append(String value) {
+        ready();
+        return replace(text.length, text.length, value);
+    }
+
+    public int replace(int start, int end, String value) {
+        ready();
+        if (!UTF_8.newEncoder().canEncode(value)) throw new IllegalArgumentException("Invalid UTF-16");
+        byte[] bytes = value.getBytes(UTF_8);
+        return replaceUtf8(start, end, bytes, 0, bytes.length);
+    }
+
+    public int replaceUtf8(int start, int end, byte[] input, int offset, int length) {
+        ready();
+        Objects.checkFromToIndex(start, end, text.length);
+        Objects.checkFromIndexSize(offset, length, input.length);
+        if (inside(start) || inside(end)) throw new IllegalArgumentException("Edit splits a scalar");
+        byte[] next = new byte[Math.addExact(text.length - (end - start), length)];
+        System.arraycopy(text, 0, next, 0, start);
+        System.arraycopy(input, offset, next, start, length);
+        System.arraycopy(text, end, next, start + length, text.length - end);
+        update(next, next.length);
+        return count();
+    }
+
+    private boolean inside(int at) {
+        return at < text.length && (text[at] & 192) == 128;
+    }
+
+    private void update(byte[] next, int length) {
+        var flags = sealed.length == 0 ? options : new EncodeOptions(false, options.parseSpecial());
+        int[] ids = encoder.encodeUtf8(next, 0, length, flags);
+        Math.addExact(sealed.length, ids.length);
+        text = length == next.length ? next : Arrays.copyOf(next, length);
+        open = ids;
+    }
+
+    /** Accept arbitrary UTF-8 chunks. Returns false while a scalar is incomplete.
+     * Supply end=true to require a complete final scalar. */
+    public boolean feed(byte[] input, int offset, int length, boolean end) {
+        if (closed) throw new IllegalStateException("Closed");
+        Objects.checkFromIndexSize(offset, length, input.length);
+        int at = Math.addExact(text.length, pending.length);
+        byte[] next = Arrays.copyOf(text, Math.addExact(at, length));
+        System.arraycopy(pending, 0, next, text.length, pending.length);
+        System.arraycopy(input, offset, next, at, length);
+        int limit = next.length;
+        if (!end && limit > text.length && next[limit - 1] < 0) {
+            int lead = limit - 1;
+            while (lead > text.length && (next[lead] & 192) == 128 && limit - lead < 4) lead--;
+            var tail = ByteBuffer.wrap(next, lead, limit - lead);
+            var status = UTF_8.newDecoder().decode(tail, CharBuffer.allocate(4), false);
+            if (status.isUnderflow()) limit = tail.position();
+        }
+        update(next, limit);
+        pending = Arrays.copyOfRange(next, limit, next.length);
+        return pending.length == 0;
+    }
+
+    /** Discard only the incomplete trailing scalar. */
+    public void discardPending() {
+        Arrays.fill(pending, (byte) 0);
+        pending = new byte[0];
+    }
+
+    /** Insert a trusted vocabulary ID directly. Never take IDs from untrusted text. */
+    public void insert(int id) {
+        ready();
+        Objects.checkIndex(id, tokenizer.vocabularySize());
+        int n = count();
+        int[] next = Arrays.copyOf(sealed, Math.addExact(n, 1));
+        System.arraycopy(open, 0, next, sealed.length, open.length);
+        next[n] = id;
+        sealed = next;
+        open = new int[0];
+        text = new byte[0];
+    }
+
+    @Override public void close() {
+        closed = true;
+        Arrays.fill(text, (byte) 0);
+        Arrays.fill(open, 0);
+        Arrays.fill(sealed, 0);
+        discardPending();
+        encoder.clear();
+    }
+}
