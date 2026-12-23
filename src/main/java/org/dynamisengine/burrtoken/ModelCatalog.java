@@ -76,6 +76,14 @@ public final class ModelCatalog {
                         oracle, List.of())));
     }
 
+    /** Both inspected embedding models use the same uncased GGUF WordPiece definition. */
+    public static ModelCatalog experimentalEmbeddingModels() {
+        String id = "burr.bert-wordpiece.v1:916484dd490280929140141fdbf0ded475265001795d3f2ae2cce65c66829e3f";
+        return new ModelCatalog(List.of(
+                new Binding(new Model("mxbai-embed-large", "bert-30522"), id, "llama.cpp b13368", List.of()),
+                new Binding(new Model("nomic-embed-text", "bert-30522"), id, "llama.cpp b13368", List.of())));
+    }
+
     public ModelCatalog(List<Binding> bindings) {
         var index = new HashMap<Model, Binding>();
         for (var binding : bindings) {

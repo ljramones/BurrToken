@@ -39,6 +39,9 @@ public final class TokenizerDefinition {
 
     public static final String GEMMA4_SCHEMA = "burr.gemma4-bpe.v1";
     public static final String SPM_SCHEMA = "burr.spm-bpe.v1";
+    public static final String UNIGRAM_SCHEMA = "burr.unigram.v1";
+    public static final String WORDPIECE_SCHEMA = "burr.bert-wordpiece.v1";
+    private final int unknown;
     private final boolean phi3;
     private final float[] scores;
     private final int[] stops;
@@ -73,6 +76,7 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
+        unknown = -1;
         phi3 = false;
         scores = null;
         stops = null;
@@ -138,6 +142,7 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, String[] rawMerges, int bos, int eos,
                                 boolean prefix, boolean phi3, int[] stops) {
+        unknown = -1;
         this.phi3 = phi3;
         if (vocabulary == null || types == null || (scores == null && rawMerges == null) || stops == null ||
                 vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
@@ -162,9 +167,61 @@ public final class TokenizerDefinition {
         profile = null;
     }
 
+    /**
+     * Opt-in T5-style Unigram. Uses space escaping, ASCII space collapse and a dummy prefix.
+     * For vocabularies without precompiled normalization maps or byte fallback.
+     */
+    public static TokenizerDefinition experimentalUnigram(String[] pieces, int[] types, float[] scores,
+            int bos, int eos, int unknown) {
+        if (scores == null) throw new InvalidArgument(INVALID_DEFINITION, "Unigram scores required");
+        return new TokenizerDefinition(pieces, types, scores, bos, eos, unknown, -1);
+    }
+
+    /**
+     * Opt-in uncased BERT WordPiece with GGUF word-start markers. Supply CLS as BOS and
+     * SEP as EOS. The caller adds any required trailing SEP explicitly.
+     */
+    public static TokenizerDefinition experimentalWordPiece(String[] pieces, int[] types, int cls,
+            int sep, int unknown, int padding) {
+        if (padding < 0 || cls < 0 || padding == cls || padding == sep)
+            throw new InvalidArgument(INVALID_DEFINITION, "Invalid WordPiece controls");
+        return new TokenizerDefinition(pieces, types, null, cls, sep, unknown, padding);
+    }
+
+    private TokenizerDefinition(String[] pieces, int[] types, float[] scores,
+                                int bos, int eos, int unknown, int padding) {
+        if (pieces == null || types == null || pieces.length == 0 || pieces.length > MAX_VOCABULARY ||
+                pieces.length != types.length || (scores != null && scores.length != pieces.length) ||
+                unknown < 0 || unknown >= types.length || bos < -1 || bos >= types.length ||
+                eos < 0 || eos >= types.length || padding >= types.length || bos == eos ||
+                unknown == bos || unknown == eos || unknown == padding)
+            throw new InvalidArgument(INVALID_DEFINITION, "Invalid subword definition");
+        this.unknown = unknown;
+        this.bos = bos;
+        this.eos = eos;
+        this.scores = scores == null ? null : scores.clone();
+        vocabulary = pieces.clone();
+        tokenTypes = types.clone();
+        validateText(vocabulary, 0, TokenizerFailure.Unit.TOKEN_INDEX);
+        if (this.scores != null) {
+            for (float value : this.scores)
+                if (!Float.isFinite(value)) throw new InvalidArgument(INVALID_DEFINITION, "Invalid score");
+        }
+        if (tokenTypes[unknown] != 2 && tokenTypes[unknown] != 3)
+            throw new InvalidArgument(INVALID_DEFINITION, "Unknown ID must designate a special token");
+        stops = padding < 0 ? new int[0] : new int[]{padding};
+        flags = Map.of("add_space_prefix", scores != null);
+        merges = new String[0];
+        phi3 = false;
+        profile = null;
+    }
+
+    int unknown() { return unknown; }
+    boolean wordPiece() { return unknown >= 0 && scores == null; }
+    boolean unigram() { return unknown >= 0 && scores != null; }
     boolean sentencePiece() { return stops != null; }
     boolean phi3() { return phi3; }
-    boolean gemma4() { return sentencePiece() && scores == null; }
+    boolean gemma4() { return sentencePiece() && unknown < 0 && scores == null; }
     float[] scores() { return scores.clone(); }
     int[] stops() { return stops.clone(); }
     boolean addSpacePrefix() { return flags.getOrDefault("add_space_prefix", false); }
@@ -198,13 +255,15 @@ public final class TokenizerDefinition {
     int eos() { return eos; }
     Profile profile() { return profile; }
     String schema() {
+        if (wordPiece()) return WORDPIECE_SCHEMA;
+        if (unigram()) return UNIGRAM_SCHEMA;
         if (phi3) return "burr.phi3-spm.v1";
         if (sentencePiece()) return gemma4() ? GEMMA4_SCHEMA : SPM_SCHEMA;
         return profile == null ? SCHEMA : BPE_SCHEMA;
     }
     /** Whether decoding tidies spaces before punctuation, as llama.cpp's clean_spaces does. */
     boolean cleanSpaces() {
-        return !sentencePiece() && (profile == null || flags.getOrDefault("clean_spaces", profile.cleanSpaces));
+        return wordPiece() || (!sentencePiece() && (profile == null || flags.getOrDefault("clean_spaces", profile.cleanSpaces)));
     }
 
     String identity() {
@@ -215,6 +274,8 @@ public final class TokenizerDefinition {
                     writeText(out, schema());
                     out.writeInt(bos);
                     out.writeInt(eos);
+                    if (unknown >= 0) out.writeInt(unknown);
+                    if (wordPiece()) writeText(out, CharacterTable.runs());
                     out.writeBoolean(addSpacePrefix());
                     out.writeInt(stops.length);
                     for (int id : stops) out.writeInt(id);
@@ -222,7 +283,7 @@ public final class TokenizerDefinition {
                     for (int i = 0; i < vocabulary.length; i++) {
                         writeText(out, vocabulary[i]);
                         out.writeInt(tokenTypes[i]);
-                        if (!gemma4()) out.writeFloat(scores[i]);
+                        if (scores != null) out.writeFloat(scores[i]);
                     }
                     if (gemma4()) {
                         out.writeInt(merges.length);

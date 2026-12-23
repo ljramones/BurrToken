@@ -1,6 +1,6 @@
 # BurrToken roadmap
 
-**23 December 2026.** [2.0.0 development snapshot](BurrToken-2.0.0.md) builds on 1.1.0. BT-006 through BT-009 add eight experimental BPE profiles, exact count APIs, session buffer reuse and utility pruning for up to 16 optional groups. The snapshot passed 70 Java tests and llama.cpp b13368 vocabulary checks for Gemma 3, Gemma 4, two Mistral variants and LLaVA. Phi-3 whitespace rules have synthetic coverage. Pinned b12977 qualification and performance measurements remain open.
+**23 December 2026.** [2.0.0 development snapshot](BurrToken-2.0.0.md) builds on 1.1.0. BT-006 through BT-009 add eight experimental BPE profiles, exact count APIs, session buffer reuse and utility pruning for up to 16 optional groups. The earlier snapshot passed 70 Java tests and llama.cpp b13368 vocabulary checks for Gemma 3, Gemma 4, two Mistral variants and LLaVA. The current snapshot passed 75 Java tests, two installed WordPiece vocabulary replays and an invented T5-format Unigram replay. Phi-3 whitespace rules have synthetic coverage. Pinned b12977 qualification and performance measurements remain open.
 
 **Current roadmap · 18 December 2026**
 

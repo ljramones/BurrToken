@@ -12,9 +12,19 @@ for tool in any attr dec pieces; do
         -L"$llama/lib" -L"$ggml/lib" -lllama -lggml "-Wl,-rpath,$llama/lib" "-Wl,-rpath,$ggml/lib" -o "$dir/$tool-bin"
 done
 runtime=target/burrtoken-2.0.0-SNAPSHOT.jar
-javac -cp "$runtime" -d "$dir" "$src/ProfileCheck.java" "$src/GemmaReplay.java"
+javac -cp "$runtime" -d "$dir" "$src/ProfileCheck.java" "$src/GemmaReplay.java" "$src/SubwordReplay.java"
+adapter=GemmaReplay
+case "$model" in
+    --unigram-fixture)
+        adapter=SubwordReplay
+        python3 -B "$src/unigram_fixture.py" "$dir"
+        model="$dir/unigram.gguf" ;;
+    --wordpiece)
+        adapter=SubwordReplay
+        model=${2:?supply the pinned WordPiece GGUF} ;;
+esac
 replay() {
-    java -Xmx768m -cp "$runtime:$dir" org.dynamisengine.burrtoken.GemmaReplay "$model" "$dir" "$@"
+    java -Xmx768m -cp "$runtime:$dir" org.dynamisengine.burrtoken."$adapter" "$model" "$dir" "$@"
 }
 python3 -B "$src/corpus.py" /dev/null /dev/null "$dir/input"
 replay generate

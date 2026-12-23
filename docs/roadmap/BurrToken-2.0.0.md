@@ -2,6 +2,43 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Unigram and WordPiece development check
+
+The opt-in subword APIs share an immutable vocabulary trie and the existing strict String and UTF-8 entry points. Use the existing tokenizer for IDs, counts, streaming decode, incremental edits and budget planning. Text normalization can be irreversible. Alignment refuses non-reversible spans and synthetic prefixes.
+
+### Uncased BERT WordPiece
+
+Use `TokenizerDefinition.experimentalWordPiece(pieces, types, cls, sep, unknown, padding)` with ordered GGUF strings and types. Initial pieces use the U+2581 marker and continuation pieces are bare. Convert a classic vocabulary with `##` continuations before use. The Java 25 profile follows the tested llama.cpp uncased behavior, including Unicode decomposition, lowercasing, punctuation and ideograph splitting. A failed continuation replaces the entire word with the unknown ID. Raw pieces can include a leading space. Native decoding applies punctuation cleanup. This profile does not implement a generic configurable Hugging Face normalization pipeline.
+
+Both inspected GGUF files share the same 30,522-entry definition. Resolve either `mxbai-embed-large` or `nomic-embed-text` at tokenizer revision `bert-30522` through `ModelCatalog.experimentalEmbeddingModels()`. The model name comes from the caller. The pin covers the tokenizer only. For an already prepared WordPiece tokenizer, this example budgets an explicitly framed single sequence.
+
+```java
+var request = new Prompt(Optional.of("bert-single"), true, List.of(
+        Prompt.Part.text("body", "A quiet crossing."),
+        Prompt.Part.trustedId("separator", tokenizer.eosTokenId())));
+int tokensIncludingClsAndSep = request.count(tokenizer);
+```
+
+The BOS option inserts CLS. Add a trusted SEP explicitly when required by the consumer. The library does not infer model framing, padding length or attention masks.
+
+### Unigram
+
+Use `TokenizerDefinition.experimentalUnigram(pieces, types, scores, bos, eos, unknown)` for a T5-style vocabulary with space escaping, a dummy prefix and repeated ASCII space collapse. The Viterbi path maximizes total score, retaining the first predecessor on ties. Unknown scalars receive a penalty ten below the minimum vocabulary score and adjacent unknown spans coalesce. In the invented vocabulary, `abc` selects `▁a` plus `bc` because their combined score exceeds that of the longer `▁abc` piece.
+
+This increment excludes byte fallback and precompiled normalization maps. Check those requirements in the caller's metadata before constructing a definition. The [invented GGUF generator](../../qualification/profiles/unigram_fixture.py) exercises segmentation and native interoperability. A real T5 or other production Unigram checkpoint still needs separate qualification.
+
+### Reproduction and scope
+
+The clean Java 25 suite passed 75 tests. The [subword replay](../../qualification/profiles/SubwordReplay.java) compared 7,000 generated inputs per fixture, with special parsing off and on, rendering off and on, streaming and one-shot decoding, count and UTF-8 parity, token pieces and end-of-generation flags. Both installed BERT vocabularies and the invented 23-piece Unigram fixture passed. Across these three runs, 42,000 ID sequences and 84,000 decode comparisons matched the installed llama.cpp b13368. This development check uses no inference. Native ID comparisons exclude automatic BOS. The corpus is shared across runs and the two embedding models have identical tokenizer data.
+
+After building, set `LLAMA_PREFIX` and `GGML_PREFIX` to the installed native library prefixes. Supply trusted local paths only.
+
+```sh
+sh qualification/profiles/check-gemma.sh --unigram-fixture
+sh qualification/profiles/check-gemma.sh --wordpiece "$MXBAI_GGUF"
+sh qualification/profiles/check-gemma.sh --wordpiece "$NOMIC_GGUF"
+```
+
 ## Additional opt-in vocabulary checks, 23 December 2026
 
 The Java 25 offline build passed 70 tests. The original 1.1.0 consumer and scalar, vector, UTF-8 and count replays passed on the packaged snapshot. This development replay used installed llama.cpp b13368 with vocabulary-only loading. Existing b12977 release evidence remains separate.
@@ -19,7 +56,7 @@ The comparison found zero differences for 57,080 encodes, 114,160 one-shot decod
 - `TokenizerDefinition.experimentalGemma4` takes an ordered merge table. It separates newline runs and applies raw Unicode merges in rank order. Its schema is distinct from scored SentencePiece.
 - `TokenizerDefinition.experimentalBpe` accepts `tekken` and `llama-bpe` explicitly on the reference path. The ordinary Llama 3 constructor retains its original validation and packed path. Supply `clean_spaces=false` for the tested Nemo fixture and `true` for Small 3.2. Small initially matched IDs but differed on 1,679 decoded outputs with cleanup off. A further 5,020 independently generated punctuation and contraction inputs passed after the correction. The replay uses the byte-level default of no synthetic prefix when that setting is absent.
 - `ModelCatalog.experimentalRankedModels()` supplies these three vocabulary pins. `experimentalSentencePieceModels()` includes both Gemma 3 and the prefix-enabled LLaVA fixture. No weights, inference, model downloads or model-name guesses are required.
-- `experimentalPhi3` handles ASCII whitespace stripping after applicable special tokens. The exceptions are `<unk>`, `<s>` and `<|endoftext|>`. The checks used an invented vocabulary with Phi-3 metadata. Real Phi-3 and standalone Llama 2 remain unqualified. SentencePiece Unigram remains open.
+- `experimentalPhi3` handles ASCII whitespace stripping after applicable special tokens. The exceptions are `<unk>`, `<s>` and `<|endoftext|>`. The checks used an invented vocabulary with Phi-3 metadata. Real Phi-3 and standalone Llama 2 remain unqualified. Unigram fixture coverage is documented above.
 
 ## Experimental SentencePiece BPE and Gemma 3
 

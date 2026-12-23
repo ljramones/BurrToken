@@ -66,8 +66,14 @@ public final class GemmaReplay {
             }
             return;
         }
+        long specialCount = Arrays.stream(types).filter(type -> type == 3 || type == 4).count();
+        verify(dir, tokenizer, 4020 + specialCount);
+    }
+
+    static void verify(Path dir, Tokenizer tokenizer, long expectedRows) throws Exception {
+        int vocabulary = tokenizer.vocabularySize();
         try (var rows = Files.newBufferedReader(dir.resolve("pieces"))) {
-            for (int id = 0; id < pieces.length; id++) {
+            for (int id = 0; id < vocabulary; id++) {
                 for (boolean render : List.of(false, true)) {
                     if (!HexFormat.of().formatHex(tokenizer.tokenBytes(id, render)).equals(rows.readLine()))
                         throw new AssertionError("Piece mismatch " + id + " render " + render);
@@ -80,11 +86,10 @@ public final class GemmaReplay {
             var columns = row.split(" ");
             if (columns[2].equals("1")) eog.set(Integer.parseInt(columns[0]));
         }
-        for (int i = 0; i < pieces.length; i++)
+        for (int i = 0; i < vocabulary; i++)
             if (tokenizer.isEndOfGeneration(i) != eog.get(i)) throw new AssertionError("End token mismatch");
         var input = Files.readAllLines(dir.resolve("input"));
-        long specialCount = Arrays.stream(types).filter(type -> type == 3 || type == 4).count();
-        if (input.size() != 4020 + specialCount) throw new AssertionError("Missing cases");
+        if (input.size() != expectedRows) throw new AssertionError("Missing cases");
         int mismatches = 0, decodeErrors = 0;
         for (int parse = 0; parse <= 1; parse++) {
             var options = new EncodeOptions(false, parse == 1);
@@ -119,7 +124,7 @@ public final class GemmaReplay {
                 }
             }
         }
-        System.out.println(tokenizer.definitionId() + " cases=" + input.size() + " vocabulary=" + pieces.length +
+        System.out.println(tokenizer.definitionId() + " cases=" + input.size() + " vocabulary=" + vocabulary +
                 " ID mismatches=" + mismatches + " decode mismatches=" + decodeErrors);
         if (mismatches != 0 || decodeErrors != 0) throw new AssertionError("Oracle discrepancy");
     }

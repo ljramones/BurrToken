@@ -4,7 +4,7 @@ import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.dynamisengine.burrtoken.TokenizerFailure.Code.*;
 
-/** Opt-in scored SentencePiece and ranked Gemma 4 BPE. All mutable merge state belongs to one call. */
+/** Shared special-token handling for space-marked vocabularies. Segmentation state is per call. */
 final class SentencePieceEncoder {
     private static final int NORMAL = 1, UNKNOWN = 2, CONTROL = 3, USER = 4, UNUSED = 5, BYTE = 6;
     private final String[] tokens;
@@ -19,13 +19,14 @@ final class SentencePieceEncoder {
     private final BitSet stripRight = new BitSet();
     private final int bos;
     private final boolean prefix;
+    private final SubwordSegmenter segmenter;
     private final int longest;
     private final int[] specialLengths;
 
     SentencePieceEncoder(TokenizerDefinition definition, String[] tokens, int[] types) {
         this.tokens = tokens;
         this.types = types;
-        scores = definition.gemma4() ? null : definition.scores();
+        scores = definition.gemma4() || definition.wordPiece() ? null : definition.scores();
         specialLengths = new int[tokens.length];
         bos = definition.bos();
         prefix = definition.addSpacePrefix();
@@ -55,6 +56,13 @@ final class SentencePieceEncoder {
                 default -> throw invalid(i, "Unsupported SentencePiece type");
             }
         }
+        if (definition.unknown() >= 0) {
+            segmenter = new SubwordSegmenter(tokens, types, scores, definition.unknown());
+            longest = max;
+            ranks = null;
+            return;
+        }
+        segmenter = null;
         for (int id : fallback)
             if (id < 0) throw new InvalidArgument(INVALID_DEFINITION, "Incomplete byte fallback");
         if (!ids.containsKey("▁") || types[ids.get("▁")] != NORMAL)
@@ -110,7 +118,7 @@ final class SentencePieceEncoder {
         };
     }
 
-    private static final class Output {
+    static final class Output {
         int[] ids;
         int size;
         Output(boolean countOnly) { if (!countOnly) ids = new int[32]; }
@@ -208,6 +216,10 @@ final class SentencePieceEncoder {
 
     private void ordinary(String source, int start, int end, Output out) {
         if (start == end) return;
+        if (segmenter != null) {
+            segmenter.encode(source.substring(start, end), out);
+            return;
+        }
         String text = (prefix ? "▁" : "") + source.substring(start, end).replace(' ', '▁');
         if (ranks == null) {
             merge(text, out);
