@@ -1,0 +1,19 @@
+{
+  "source_commit": "5f89191fe3cada30c327599b179fd2a2f04aced7",
+  "coordinates": "org.dynamisengine:burrtoken:2.0.0",
+  "sha256": {
+    "burrtoken-2.0.0.jar": "9d17ff6dbfd8dbecbaad040815b66d820c5384f31f84605a64e792c93e2692e4",
+    "burrtoken-2.0.0-conformance.jar": "9a5e2c6e17870b2f035cb34be31181f0c0372d9d1f43167fba31b6318caed92f",
+    "burrtoken-2.0.0-maven.zip": "02b7a9520138fdb38ef8de4db85a8c3588ef4edd4d1934f7398dc4ab6978642c"
+  },
+  "clean_builds": 2,
+  "runtime_modules": [
+    "java.base"
+  ],
+  "optional_modules": [
+    "jdk.incubator.vector"
+  ],
+  "home_path_check": "passed",
+  "release_leak_scan": "passed",
+  "leak_scanner_sha256": "3875cc513105c563a857d43f1b459eb998706d6626026817bf06728e68419568"
+}
