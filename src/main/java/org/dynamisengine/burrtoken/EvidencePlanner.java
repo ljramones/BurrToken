@@ -20,8 +20,10 @@ public final class EvidencePlanner {
         }
     }
 
-    public enum Strategy { EXACT, GREEDY, GREEDY_RECONSIDER }
-    public enum Reason { OVER_BUDGET_WITH_SELECTION, LOWER_OR_EQUAL_UTILITY, FITS_AFTER_LATER_SELECTION }
+    public enum Strategy { EXACT, GREEDY, GREEDY_RECONSIDER, BOUNDED }
+    public enum Reason { OVER_BUDGET_WITH_SELECTION, LOWER_OR_EQUAL_UTILITY, FITS_AFTER_LATER_SELECTION, FITS_WITH_SELECTION }
+
+    public static final int BOUNDED_EXTRA_EVALUATIONS = 256;
     public record Omission(String id, Reason reason) {}
     public record Plan(List<String> selected, List<Omission> omitted, long utility, int mandatoryTokens,
                        Strategy strategy, Prompt prompt, Prompt.Report report) {
@@ -36,6 +38,9 @@ public final class EvidencePlanner {
     /** Exact search is bounded to 16 optional groups. Greedy prioritizes utility, then input order.
      * GREEDY_RECONSIDER repeats greedy passes over earlier rejections until no addition fits.
      * It never removes a selection and can require quadratic candidate evaluations.
+     * BOUNDED starts with GREEDY and tries refilling after individual removals, using at most
+     * BOUNDED_EXTRA_EVALUATIONS extra renderings before omission reporting. It can exchange
+     * optional groups but never returns less utility than GREEDY. No optimality guarantee.
      * The renderer must return the same prompt for the same IDs.
      * Each dependency must refer to an earlier group, making cycles impossible. */
     public static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
@@ -111,12 +116,13 @@ public final class EvidencePlanner {
                     }
                 }
             }
-            case GREEDY, GREEDY_RECONSIDER -> {
+            case GREEDY, GREEDY_RECONSIDER, BOUNDED -> {
                 var input = groups;
                 optional.sort(Comparator.comparingInt((Integer i) -> input.get(i).utility()).reversed());
                 int end = optional.size();
+                int retryEnd = 0;
                 while (end > 0) {
-                    int retryEnd = 0;
+                    retryEnd = 0;
                     for (int j = 0; j < end; j++) {
                         int i = optional.get(j);
                         if (best.bits.get(i)) continue;
@@ -131,6 +137,9 @@ public final class EvidencePlanner {
                     // Only rejections before the last addition saw a different selection.
                     end = strategy == Strategy.GREEDY_RECONSIDER ? retryEnd : 0;
                 }
+                if (strategy == Strategy.BOUNDED && best.bits.cardinality() < groups.size())
+                    best = improve(best, optional, retryEnd, closures, budget.available(),
+                            bits -> evaluate(count, groups, render, bits));
             }
         }
         var omissions = new ArrayList<Omission>();
@@ -140,12 +149,49 @@ public final class EvidencePlanner {
             bits.or(closures.get(i));
             var reason = evaluate(count, groups, render, bits).tokens > budget.available()
                     ? Reason.OVER_BUDGET_WITH_SELECTION
+                    : strategy == Strategy.BOUNDED ? Reason.FITS_WITH_SELECTION
                     : strategy == Strategy.GREEDY ? Reason.FITS_AFTER_LATER_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
             omissions.add(new Omission(groups.get(i).id(), reason));
         }
         var report = best.prompt.account(tokenizer, budget);
         if (report.total() != best.tokens || report.remaining() < 0) throw new IllegalStateException("Count mismatch");
         return new Plan(best.ids, omissions, best.utility, mandatory, strategy, best.prompt, report);
+    }
+
+    // Refill the unchanged baseline first, then try dropping each selected optional group
+    // and its dependents. Every trial starts from the same greedy result.
+    private static Choice improve(Choice baseline, List<Integer> priority, int retryEnd, List<BitSet> closures,
+                                  int available, Function<BitSet, Choice> evaluate) {
+        Choice best = baseline;
+        int remaining = BOUNDED_EXTRA_EVALUATIONS;
+        for (int trial = -1; trial < priority.size(); trial++) {
+            int drop = trial < 0 ? -1 : priority.get(trial);
+            BitSet selected = baseline.bits;
+            if (drop >= 0) {
+                if (!selected.get(drop)) continue;
+                selected = (BitSet) selected.clone();
+                for (int i : priority)
+                    if (closures.get(i).get(drop)) selected.clear(i);
+            }
+            // Removing a group can increase token count. Only score complete renderings.
+            // Later greedy rejections already saw the complete baseline.
+            int end = drop < 0 ? retryEnd : priority.size();
+            for (int j = 0; j < end; j++) {
+                int i = priority.get(j);
+                if (selected.get(i) || drop >= 0 && closures.get(i).get(drop)) continue;
+                if (remaining == 0) return best;
+                remaining--;
+                var bits = (BitSet) selected.clone();
+                bits.or(closures.get(i));
+                var candidate = evaluate.apply(bits);
+                if (candidate.tokens > available) continue;
+                selected = candidate.bits;
+                if (candidate.utility > best.utility
+                        || candidate.utility == best.utility && candidate.tokens < best.tokens)
+                    best = candidate;
+            }
+        }
+        return best;
     }
 
     private static Choice evaluate(ToIntFunction<Prompt> count, List<Group> groups,

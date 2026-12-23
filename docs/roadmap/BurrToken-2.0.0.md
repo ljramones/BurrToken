@@ -475,6 +475,14 @@ Pass `EvidencePlanner.Strategy.GREEDY_RECONSIDER` to keep the first greedy selec
 
 Use a deterministic renderer. Each pass ends the search or shortens the prefix to reconsider, so the strategy needs at most quadratic candidate evaluations. It never evicts a group and can still miss a better combination. Use EXACT for optimal utility within its group limit. Existing callers can keep GREEDY for one pass. Exhaustive switches over Strategy need a case for the added enum value.
 
+### Bounded evidence selection
+
+Pass `EvidencePlanner.Strategy.BOUNDED` when optional evidence may be exchanged and the 16-group EXACT limit is too small. The planner keeps GREEDY as its starting result. It retries earlier omissions once, then tries removing one optional group and its dependents at a time from the original greedy selection. Each trial refills in descending utility order with ties in input order. Only fully rendered candidates that fit the reserved budget can win. Higher utility wins, then fewer tokens, then the first result encountered. Required groups and their dependencies always stay.
+
+The search allows at most `BOUNDED_EXTRA_EVALUATIONS` (256) additional candidate renderings. Mandatory rendering, the ordinary greedy pass and one final check per omitted group are separate. This limit bounds extra renderings only. A group marked `FITS_WITH_SELECTION` fits alongside the returned groups, even though the search left it out. Handle both new enum values in exhaustive switches.
+
+In the original 38 feasible invented cases BOUNDED matched exact utility. A separate six-token counterexample illustrates the limit. Two three-token groups worth four each prevent a single exchange from reaching three two-token groups worth three each. BOUNDED returns eight points and EXACT returns nine. Use EXACT when optimality is required within its supported size.
+
 ### Initial snapshot verification at `9be95b7`, 23 December 2026
 
 - Offline Java 25 clean build passed 54 tests. This includes 24 independently enumerated six-group budgets, split UTF-8 chunks, invalid edits, randomized replacements, protected IDs and dynamic wrappers.
