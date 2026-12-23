@@ -70,6 +70,13 @@ final class Profile {
     }
 
     static Profile experimental(String name, boolean cleanSpaces) {
+        if (name.equals("tekken")) {
+            String rule = "[^\\r\\n\\p{L}\\p{N}]?" + UPPER + "*" + LOWER + "+|[^\\r\\n\\p{L}\\p{N}]?"
+                    + UPPER + "+" + LOWER + "*|\\p{N}| ?[^\\s\\p{L}\\p{M}\\p{N}]+[\\r\\n/]*"
+                    + "|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
+            return new Profile(name, true, cleanSpaces, -1, rule);
+        }
+        if (name.equals("llama-bpe")) return new Profile(name, true, cleanSpaces, -1, LLAMA3_RULE);
         var rules = Survey.RULES.get(name);
         if (rules == null) throw new InvalidArgument(TokenizerFailure.Code.UNSUPPORTED_RULE, "Unknown survey profile");
         return new Profile(name, false, cleanSpaces, -1, rules.toArray(String[]::new));

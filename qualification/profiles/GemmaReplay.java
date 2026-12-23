@@ -10,16 +10,46 @@ public final class GemmaReplay {
     public static void main(String[] args) throws Exception {
         var kv = ProfileCheck.gguf(Path.of(args[0]));
         var dir = Path.of(args[1]);
-        if (!"llama".equals(kv.get("ggml.model")) || !"default".equals(kv.get("ggml.pre"))
-                || !Long.valueOf(0).equals(kv.get("ggml.add_space_prefix")))
-            throw new IllegalArgumentException("Expected Gemma 3 fixture");
         String[] pieces = (String[]) kv.get("ggml.tokens");
         int[] types = Arrays.stream((long[]) kv.get("ggml.token_type")).mapToInt(Math::toIntExact).toArray();
-        var definition = TokenizerDefinition.experimentalSentencePiece(pieces, types, (float[]) kv.get("ggml.scores"),
-                Math.toIntExact((long) kv.get("ggml.bos_token_id")), Math.toIntExact((long) kv.get("ggml.eos_token_id")),
-                false, Arrays.asList(pieces).indexOf("<end_of_turn>"), Arrays.asList(pieces).indexOf("</s>"));
-        var tokenizer = ModelCatalog.experimentalSentencePieceModels()
-                .resolve(new ModelCatalog.Model("gemma-3-1b-it", "Q4_K_M"), () -> definition).requireMatch();
+        int bos = Math.toIntExact((long) kv.get("ggml.bos_token_id"));
+        int eos = Math.toIntExact((long) kv.get("ggml.eos_token_id"));
+        String pre = (String) kv.get("ggml.pre");
+        String[] merges = (String[]) kv.get("ggml.merges");
+        var names = Arrays.asList(pieces);
+        String family = (String) kv.get("ggml.model");
+        boolean spm = "llama".equals(family);
+        boolean legacy = spm && pre == null;
+        boolean prefix = Long.valueOf(1).equals(kv.getOrDefault("ggml.add_space_prefix", spm ? 1L : 0L));
+        if (prefix != legacy || kv.containsKey("ggml.add_space_prefix") &&
+                !Long.valueOf(prefix ? 1 : 0).equals(kv.get("ggml.add_space_prefix")))
+            throw new IllegalArgumentException("Unexpected space-prefix setting");
+        var model = switch (family) {
+            case "llama" -> {
+                if (legacy) yield new ModelCatalog.Model("llava", "13b");
+                if (!"default".equals(pre)) throw new IllegalArgumentException("Unexpected Gemma 3 pre-tokenizer");
+                yield new ModelCatalog.Model("gemma-3-1b-it", "Q4_K_M");
+            }
+            case "gemma4" -> new ModelCatalog.Model("gemma-4-12b-coder", "Q4_K_M");
+            case "gpt2" -> switch (pre) {
+                case "tekken" -> new ModelCatalog.Model("mistral-nemo", "12b");
+                case "llama-bpe" -> new ModelCatalog.Model("mistral-small3.2", "24b");
+                default -> throw new IllegalArgumentException("Unexpected Mistral pre-tokenizer");
+            };
+            default -> throw new IllegalArgumentException("Unexpected model");
+        };
+        var definition = switch (family) {
+            case "llama" -> TokenizerDefinition.experimentalSentencePiece(pieces, types,
+                    (float[]) kv.get("ggml.scores"), bos, eos, prefix,
+                    legacy ? new int[0] : new int[]{names.indexOf("<end_of_turn>"), names.indexOf("</s>")});
+            case "gemma4" -> TokenizerDefinition.experimentalGemma4(pieces, types, merges, bos, eos,
+                    names.indexOf("<turn|>"), names.indexOf("<|tool_response>"));
+            case "gpt2" -> TokenizerDefinition.experimentalBpe(pre, Map.of("clean_spaces", "llama-bpe".equals(pre)),
+                    pieces, types, merges, bos, eos);
+            default -> throw new IllegalArgumentException("Unknown fixture");
+        };
+        var catalog = spm ? ModelCatalog.experimentalSentencePieceModels() : ModelCatalog.experimentalRankedModels();
+        var tokenizer = catalog.resolve(model, () -> definition).requireMatch();
         if (args.length == 3 && args[2].equals("generate")) {
             try (var writer = Files.newBufferedWriter(dir.resolve("input"), java.nio.file.StandardOpenOption.APPEND)) {
                 for (String example : List.of("", "<bos>", "<eos>", "<pad>", "<unk>", "<unused0>", "<end_of_turn>",
@@ -53,7 +83,8 @@ public final class GemmaReplay {
         for (int i = 0; i < pieces.length; i++)
             if (tokenizer.isEndOfGeneration(i) != eog.get(i)) throw new AssertionError("End token mismatch");
         var input = Files.readAllLines(dir.resolve("input"));
-        if (input.size() != 10434) throw new AssertionError("Missing cases");
+        long specialCount = Arrays.stream(types).filter(type -> type == 3 || type == 4).count();
+        if (input.size() != 4020 + specialCount) throw new AssertionError("Missing cases");
         int mismatches = 0, decodeErrors = 0;
         for (int parse = 0; parse <= 1; parse++) {
             var options = new EncodeOptions(false, parse == 1);

@@ -1,7 +1,7 @@
 #!/bin/sh
 # From the repository root after building. Use only trusted GGUF and local library paths.
 set -eu
-model=${1:?supply the Gemma 3 1B IT Q4_K_M GGUF}
+model=${1:?supply a pinned Gemma, Mistral or LLaVA GGUF}
 llama=${LLAMA_PREFIX:?set LLAMA_PREFIX to the llama.cpp installation}
 ggml=${GGML_PREFIX:?set GGML_PREFIX to the ggml installation}
 dir=$(mktemp -d "${TMPDIR:-/tmp}/burr-gemma.XXXXXXXX")

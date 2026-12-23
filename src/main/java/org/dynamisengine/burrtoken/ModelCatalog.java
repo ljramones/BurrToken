@@ -50,11 +50,30 @@ public final class ModelCatalog {
                         oracle, List.of())));
     }
 
-    /** Explicit opt-in. Only the vocabulary of this Gemma 3 variant has been replayed. */
+    /** Explicit opt-in to scored BPE vocabulary pins. */
     public static ModelCatalog experimentalSentencePieceModels() {
-        return new ModelCatalog(List.of(new Binding(new Model("gemma-3-1b-it", "Q4_K_M"),
+        return new ModelCatalog(List.of(
+                new Binding(new Model("llava", "13b"),
+                        "burr.spm-bpe.v1:94ee4a3b89a207df28ba0b652926017d5323c85dfe79fad6d31b2cfbdb4c1956",
+                        "llama.cpp b13368", List.of()),
+                new Binding(new Model("gemma-3-1b-it", "Q4_K_M"),
                 "burr.spm-bpe.v1:56953b4d2cc40617ada1ee2a2cc095983d0076830454445f47d8b1da0f22b622",
                 "llama.cpp b13368", List.of())));
+    }
+
+    /** Vocabulary-only pins. These bindings identify the local tokenizer variants, not the weights. */
+    public static ModelCatalog experimentalRankedModels() {
+        String oracle = "llama.cpp b13368";
+        return new ModelCatalog(List.of(
+                new Binding(new Model("gemma-4-12b-coder", "Q4_K_M"),
+                        "burr.gemma4-bpe.v1:c7feb144d0de1482ce215002dd49d635fab31819158fa51a4c91122af8a779b4",
+                        oracle, List.of()),
+                new Binding(new Model("mistral-nemo", "12b"),
+                        "burr.bpe.v1:882230dc0fc62adca758e5ae6998b9953ba8bb8f54aba6a891cc1cb901ab668c",
+                        oracle, List.of()),
+                new Binding(new Model("mistral-small3.2", "24b"),
+                        "burr.bpe.v1:46068dd4cd5531cf59d681f805196b8b78f0a9d8b2f0d47289dd7d946992ebe1",
+                        oracle, List.of())));
     }
 
     public ModelCatalog(List<Binding> bindings) {

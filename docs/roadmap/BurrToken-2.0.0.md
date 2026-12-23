@@ -2,9 +2,28 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Additional opt-in vocabulary checks, 23 December 2026
+
+The Java 25 offline build passed 70 tests. The original 1.1.0 consumer and scalar, vector, UTF-8 and count replays passed on the packaged snapshot. This development replay used installed llama.cpp b13368 with vocabulary-only loading. Existing b12977 release evidence remains separate.
+
+| GGUF vocabulary | Rules | Inputs | Token IDs in vocabulary |
+| --- | --- | ---: | ---: |
+| Gemma 3 1B IT | Scored SentencePiece | 10,434 | 262,144 |
+| Gemma 4 12B coder variant | Raw Unicode ranked BPE | 4,044 | 262,144 |
+| Mistral Nemo 12B | Tekken | 5,020 | 131,072 |
+| Mistral Small 3.2 24B | General reference path with Llama splitting | 5,020 | 131,072 |
+| LLaVA 13B | Prefix-enabled scored SentencePiece | 4,022 | 32,000 |
+
+The comparison found zero differences for 57,080 encodes, 114,160 one-shot decodes and their streaming equivalents, 1,636,864 rendered or hidden piece comparisons and 818,432 end-of-generation flags. Each vocabulary uses 4,000 synthetic texts, 20 fixed cases and every control and user-defined spelling embedded in ordinary text. Counts include repeated texts across models. The native ID comparison disables automatic BOS. The Java checks compare counts and UTF-8 IDs with String encoding. Run the offline command below once per trusted GGUF. The script checks the exact definition pin before comparison.
+
+- `TokenizerDefinition.experimentalGemma4` takes an ordered merge table. It separates newline runs and applies raw Unicode merges in rank order. Its schema is distinct from scored SentencePiece.
+- `TokenizerDefinition.experimentalBpe` accepts `tekken` and `llama-bpe` explicitly on the reference path. The ordinary Llama 3 constructor retains its original validation and packed path. Supply `clean_spaces=false` for the tested Nemo fixture and `true` for Small 3.2. Small initially matched IDs but differed on 1,679 decoded outputs with cleanup off. A further 5,020 independently generated punctuation and contraction inputs passed after the correction. The replay uses the byte-level default of no synthetic prefix when that setting is absent.
+- `ModelCatalog.experimentalRankedModels()` supplies these three vocabulary pins. `experimentalSentencePieceModels()` includes both Gemma 3 and the prefix-enabled LLaVA fixture. No weights, inference, model downloads or model-name guesses are required.
+- `experimentalPhi3` handles ASCII whitespace stripping after applicable special tokens. The exceptions are `<unk>`, `<s>` and `<|endoftext|>`. The checks used an invented vocabulary with Phi-3 metadata. Real Phi-3 and standalone Llama 2 remain unqualified. SentencePiece Unigram remains open.
+
 ## Experimental SentencePiece BPE and Gemma 3
 
-The opt-in `TokenizerDefinition.experimentalSentencePiece` factory accepts ordered GGUF token strings, types, float scores, BOS and EOS IDs, the space-prefix setting and additional end-of-generation IDs. The versioned identity covers these inputs. The factory supports scored adjacent merges, space escaping, user-defined pieces, explicit controls and complete 256-byte fallback. Use the factory only for metadata known to follow those rules. Other normalizers, SentencePiece Unigram, Phi-specific whitespace handling and Gemma 4 raw-text BPE are outside this scope.
+The opt-in `TokenizerDefinition.experimentalSentencePiece` factory accepts ordered GGUF token strings, types, float scores, BOS and EOS IDs, the space-prefix setting and additional end-of-generation IDs. The versioned identity covers these inputs. The factory supports scored adjacent merges, space escaping, user-defined pieces, explicit controls and complete 256-byte fallback. Use the factory only for metadata known to follow those rules. Use the dedicated factories above for Phi-3 whitespace handling or Gemma 4 raw-text BPE.
 
 The existing String, UTF-8, counting, session and decoding APIs use the reference implementation. UTF-8 slices are checked strictly and decoded before merging. Raw byte alignment fails closed for synthetic space prefixes or non-reversible transformations such as literal U+2581. Gemma 3 disables synthetic prefixes. With prefixes enabled, native decoding strips at most one initial space from the first token, including across streaming calls. A hidden leading control still occupies the first token position.
 
@@ -40,7 +59,7 @@ Sessions grow the byte buffer on demand and count the editable run without retai
 
 ### Experimental byte-level BPE
 
-`TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. Scored SentencePiece BPE has a separate experimental path above. Raw-text BPE remains open.
+`TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. Scored SentencePiece BPE has a separate experimental path above. Gemma 4 raw-text BPE is now available through its dedicated experimental factory.
 
 [SurveyTest](../../src/test/java/org/dynamisengine/burrtoken/SurveyTest.java) records a differential check against the earlier Java survey implementation with its b12977 profile table and character flags. Each rule set used an invented vocabulary containing all bytes followed by all ordered byte pairs in numeric order. Each of 400 seeded inputs per profile contributes one byte of token count followed by little-endian 32-bit IDs to the SHA-256 digest. All 3,200 inputs matched. Full model vocabulary and native oracle qualification remain separate.
 

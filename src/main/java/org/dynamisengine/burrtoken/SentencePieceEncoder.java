@@ -4,16 +4,19 @@ import java.util.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.dynamisengine.burrtoken.TokenizerFailure.Code.*;
 
-/** Opt-in scored BPE. All mutable merge state belongs to one call. */
+/** Opt-in scored SentencePiece and ranked Gemma 4 BPE. All mutable merge state belongs to one call. */
 final class SentencePieceEncoder {
     private static final int NORMAL = 1, UNKNOWN = 2, CONTROL = 3, USER = 4, UNUSED = 5, BYTE = 6;
     private final String[] tokens;
     private final int[] types;
     private final float[] scores;
+    private record Merge(String left, String right) {}
+    private final Map<Merge, Integer> ranks;
     private final int[] fallback = new int[256];
     private final Map<String, Integer> ids;
     private final Map<Character, List<Integer>> specials = new HashMap<>();
     private final BitSet stops = new BitSet();
+    private final BitSet stripRight = new BitSet();
     private final int bos;
     private final boolean prefix;
     private final int longest;
@@ -22,7 +25,7 @@ final class SentencePieceEncoder {
     SentencePieceEncoder(TokenizerDefinition definition, String[] tokens, int[] types) {
         this.tokens = tokens;
         this.types = types;
-        scores = definition.scores();
+        scores = definition.gemma4() ? null : definition.scores();
         specialLengths = new int[tokens.length];
         bos = definition.bos();
         prefix = definition.addSpacePrefix();
@@ -56,8 +59,37 @@ final class SentencePieceEncoder {
             if (id < 0) throw new InvalidArgument(INVALID_DEFINITION, "Incomplete byte fallback");
         if (!ids.containsKey("▁") || types[ids.get("▁")] != NORMAL)
             throw new InvalidArgument(INVALID_DEFINITION, "Missing SentencePiece space marker");
+        if (definition.phi3()) {
+            for (var group : specials.values())
+                for (int id : group) stripRight.set(id);
+            for (String name : List.of("<unk>", "<s>", "<|endoftext|>")) {
+                Integer id = ids.get(name);
+                if (id == null || !stripRight.get(id))
+                    throw new InvalidArgument(INVALID_DEFINITION, "Missing Phi-3 special token");
+                stripRight.clear(id);
+            }
+        }
         longest = max;
+        ranks = definition.gemma4() ? prepareRanks(definition.merges()) : null;
+    }
 
+    private Map<Merge, Integer> prepareRanks(String[] merges) {
+        var result = HashMap.<Merge, Integer>newHashMap(merges.length);
+        for (int i = 0; i < merges.length; i++) {
+            String rule = merges[i];
+            int space = rule.indexOf(' ');
+            if (space <= 0 || space == rule.length() - 1 || rule.indexOf(' ', space + 1) >= 0)
+                throw badMerge(i);
+            String left = rule.substring(0, space), right = rule.substring(space + 1);
+            if (!ids.containsKey(left) || !ids.containsKey(right) || !ids.containsKey(left + right)
+                    || result.putIfAbsent(new Merge(left, right), i) != null) throw badMerge(i);
+        }
+        return result;
+    }
+
+    private static InvalidArgument badMerge(int rank) {
+        return new InvalidArgument(INVALID_DEFINITION, TokenizerFailure.Unit.MERGE_RANK, rank,
+                "Malformed, unresolved or duplicate Gemma 4 merge");
     }
 
     private static InvalidArgument invalid(int id, String message) {
@@ -144,6 +176,11 @@ final class SentencePieceEncoder {
             int id = entry.getValue();
             out.add(id);
             start = entry.getKey() + tokens[id].length();
+            if (stripRight.get(id)) {
+                Integer following = accepted.higherKey(entry.getKey());
+                int limit = following == null ? text.length() : following;
+                while (start < limit && " \t\r\n\f\u000b".indexOf(text.charAt(start)) >= 0) start++;
+            }
         }
         ordinary(text, start, text.length(), out);
         return out;
@@ -159,6 +196,12 @@ final class SentencePieceEncoder {
         if (left < 0 || next[left] == text.length()) return;
         int right = next[left], end = next[right];
         if (end - left > longest) return;
+        if (ranks != null) {
+            Integer rank = ranks.get(new Merge(text.substring(left, right), text.substring(right, end)));
+            // The bounded table fits exactly within a float's integer precision.
+            if (rank != null) queue.add(new Pair(left, right, end, -rank));
+            return;
+        }
         Integer id = ids.get(text.substring(left, end));
         if (id != null && types[id] == NORMAL) queue.add(new Pair(left, right, end, scores[id]));
     }
@@ -166,6 +209,24 @@ final class SentencePieceEncoder {
     private void ordinary(String source, int start, int end, Output out) {
         if (start == end) return;
         String text = (prefix ? "▁" : "") + source.substring(start, end).replace(' ', '▁');
+        if (ranks == null) {
+            merge(text, out);
+            return;
+        }
+        // Gemma 4 splits runs of LF before applying raw-text BPE.
+        for (int from = 0; from < text.length();) {
+            boolean newline = text.charAt(from) == '\n';
+            int to = from + 1;
+            while (to < text.length() && (text.charAt(to) == '\n') == newline) to++;
+            String run = text.substring(from, to);
+            Integer exact = newline ? ids.get(run) : null;
+            if (exact != null && types[exact] == NORMAL) out.add(exact);
+            else merge(run, out);
+            from = to;
+        }
+    }
+
+    private void merge(String text, Output out) {
         int[] previous = new int[text.length()], next = new int[text.length()];
         var queue = new PriorityQueue<Pair>();
         int last = -1;

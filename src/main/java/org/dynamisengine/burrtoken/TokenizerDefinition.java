@@ -37,7 +37,9 @@ public final class TokenizerDefinition {
             "add_sep_token", false, "add_space_prefix", false, "remove_extra_whitespaces", false,
             "normalizer.nfc", false, "normalizer.lowercase", false, "normalizer.strip_accents", false);
 
+    public static final String GEMMA4_SCHEMA = "burr.gemma4-bpe.v1";
     public static final String SPM_SCHEMA = "burr.spm-bpe.v1";
+    private final boolean phi3;
     private final float[] scores;
     private final int[] stops;
     private final String[] vocabulary;
@@ -71,9 +73,10 @@ public final class TokenizerDefinition {
 
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
+        phi3 = false;
         scores = null;
         stops = null;
-        boolean llama = "gpt2".equals(model) && "llama-bpe".equals(preTokenizer);
+        boolean llama = !experimental && "gpt2".equals(model) && "llama-bpe".equals(preTokenizer);
         profile = experimental ? Profile.experimental(preTokenizer, flags.get("clean_spaces"))
                 : llama || !"gpt2".equals(model) || preTokenizer == null ? null : Profile.GENERAL.get(preTokenizer);
         if (!llama && profile == null) {
@@ -116,19 +119,34 @@ public final class TokenizerDefinition {
      */
     public static TokenizerDefinition experimentalSentencePiece(String[] vocabulary, int[] types,
             float[] scores, int bos, int eos, boolean addSpacePrefix, int... additionalStops) {
-        return new TokenizerDefinition(vocabulary, types, scores, bos, eos, addSpacePrefix, additionalStops);
+        return new TokenizerDefinition(vocabulary, types, scores, null, bos, eos, addSpacePrefix, false, additionalStops);
     }
 
-    private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, int bos, int eos,
-                                boolean prefix, int[] stops) {
-        if (vocabulary == null || types == null || scores == null || stops == null ||
+    /** Opt in to Gemma 4 ranked raw-text merges. Supply the ordered GGUF merge table. */
+    public static TokenizerDefinition experimentalGemma4(String[] vocabulary, int[] types,
+            String[] merges, int bos, int eos, int... additionalStops) {
+        if (merges == null || merges.length == 0 || merges.length > MAX_MERGES)
+            throw new InvalidArgument(INVALID_DEFINITION, "Invalid Gemma 4 merge table");
+        return new TokenizerDefinition(vocabulary, types, null, merges, bos, eos, false, false, additionalStops);
+    }
+
+    /** Opt-in Phi-3 scored BPE with right-stripping special tokens. */
+    public static TokenizerDefinition experimentalPhi3(String[] vocabulary, int[] types, float[] scores,
+            int bos, int eos, boolean addSpacePrefix, int... additionalStops) {
+        return new TokenizerDefinition(vocabulary, types, scores, null, bos, eos, addSpacePrefix, true, additionalStops);
+    }
+
+    private TokenizerDefinition(String[] vocabulary, int[] types, float[] scores, String[] rawMerges, int bos, int eos,
+                                boolean prefix, boolean phi3, int[] stops) {
+        this.phi3 = phi3;
+        if (vocabulary == null || types == null || (scores == null && rawMerges == null) || stops == null ||
                 vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
-                vocabulary.length != types.length || types.length != scores.length || stops.length > types.length ||
+                vocabulary.length != types.length || (scores != null && types.length != scores.length) || stops.length > types.length ||
                 bos < -1 || bos >= types.length || eos < 0 || eos >= types.length)
             throw new InvalidArgument(INVALID_DEFINITION, "Invalid SentencePiece dimensions or controls");
         this.vocabulary = vocabulary.clone();
         this.tokenTypes = types.clone();
-        this.scores = scores.clone();
+        this.scores = scores == null ? null : scores.clone();
         this.stops = java.util.Arrays.stream(stops).sorted().distinct().toArray();
         this.bos = bos;
         this.eos = eos;
@@ -136,14 +154,17 @@ public final class TokenizerDefinition {
             if (id < 0 || id >= types.length)
                 throw new InvalidArgument(INVALID_DEFINITION, "Invalid end token");
         validateText(this.vocabulary, 0, TokenizerFailure.Unit.TOKEN_INDEX);
-        for (float value : this.scores)
+        if (this.scores != null) for (float value : this.scores)
             if (!Float.isFinite(value)) throw new InvalidArgument(INVALID_DEFINITION, "Non-finite token score");
         flags = Map.of("add_space_prefix", prefix);
-        merges = new String[0];
+        merges = rawMerges == null ? new String[0] : rawMerges.clone();
+        validateText(merges, 0, TokenizerFailure.Unit.MERGE_RANK);
         profile = null;
     }
 
-    boolean sentencePiece() { return scores != null; }
+    boolean sentencePiece() { return stops != null; }
+    boolean phi3() { return phi3; }
+    boolean gemma4() { return sentencePiece() && scores == null; }
     float[] scores() { return scores.clone(); }
     int[] stops() { return stops.clone(); }
     boolean addSpacePrefix() { return flags.getOrDefault("add_space_prefix", false); }
@@ -176,7 +197,11 @@ public final class TokenizerDefinition {
     int bos() { return bos; }
     int eos() { return eos; }
     Profile profile() { return profile; }
-    String schema() { return sentencePiece() ? SPM_SCHEMA : profile == null ? SCHEMA : BPE_SCHEMA; }
+    String schema() {
+        if (phi3) return "burr.phi3-spm.v1";
+        if (sentencePiece()) return gemma4() ? GEMMA4_SCHEMA : SPM_SCHEMA;
+        return profile == null ? SCHEMA : BPE_SCHEMA;
+    }
     /** Whether decoding tidies spaces before punctuation, as llama.cpp's clean_spaces does. */
     boolean cleanSpaces() {
         return !sentencePiece() && (profile == null || flags.getOrDefault("clean_spaces", profile.cleanSpaces));
@@ -187,7 +212,7 @@ public final class TokenizerDefinition {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (var out = new DataOutputStream(new DigestOutputStream(OutputStream.nullOutputStream(), digest))) {
                 if (sentencePiece()) {
-                    writeText(out, SPM_SCHEMA);
+                    writeText(out, schema());
                     out.writeInt(bos);
                     out.writeInt(eos);
                     out.writeBoolean(addSpacePrefix());
@@ -197,7 +222,11 @@ public final class TokenizerDefinition {
                     for (int i = 0; i < vocabulary.length; i++) {
                         writeText(out, vocabulary[i]);
                         out.writeInt(tokenTypes[i]);
-                        out.writeFloat(scores[i]);
+                        if (!gemma4()) out.writeFloat(scores[i]);
+                    }
+                    if (gemma4()) {
+                        out.writeInt(merges.length);
+                        for (String merge : merges) writeText(out, merge);
                     }
                     return HexFormat.of().formatHex(digest.digest());
                 }
