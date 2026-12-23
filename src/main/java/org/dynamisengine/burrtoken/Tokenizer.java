@@ -217,6 +217,17 @@ public final class Tokenizer {
         return vocabulary == null ? EncoderPath.REFERENCE : vector ? EncoderPath.VECTOR : EncoderPath.SCALAR;
     }
 
+    /** Ordered batches of independent documents using the calling thread. */
+    public TokenBatch batch() { return batch(1); }
+
+    /** Ordered batches with at most the requested number of workers per call. */
+    public TokenBatch batch(int parallelism) { return new TokenBatch(this, parallelism); }
+
+    TokenEncoder newBatchEncoder() {
+        // Limit each short-lived worker to 4,096 recent short pieces (128 KiB).
+        return new TokenEncoder(this, vocabulary, null, vector, 12);
+    }
+
     /** An encoder for one owner that remembers words between calls. Read its warning about text before reusing it. */
     public TokenEncoder newEncoder() { return new TokenEncoder(this, vocabulary, null, vector); }
 

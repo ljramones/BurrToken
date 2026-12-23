@@ -2,6 +2,30 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Independent document batches
+
+Given a prepared `Tokenizer tokenizer` and `import org.dynamisengine.burrtoken.*;`, use `tokenizer.batch()` for sequential work. Set a positive worker limit for parallel calls. Each document is independent and receives the supplied options, including any requested BOS. Order is preserved. For a single document arriving in chunks, use [TokenSession](#editing-and-offsets).
+
+```java
+var options = new EncodeOptions(false, false);
+var documents = java.util.List.of("First crossing.", "Second crossing.", "東京");
+var batch = tokenizer.batch(2);
+int[] counts = batch.count(documents, options);
+int[][] ids = batch.encode(documents, options);
+byte[] buffer = "firstsecond".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+var slices = java.util.List.of(new TokenBatch.Utf8Slice(buffer, 0, 5),
+        new TokenBatch.Utf8Slice(buffer, 5, 6));
+int[] byteCounts = batch.countSlices(slices, options);
+```
+
+The [batch API](../../src/main/java/org/dynamisengine/burrtoken/TokenBatch.java) also accepts `List<byte[]>` through `encodeUtf8` and `countUtf8`. Use `encodeSlices` or `countSlices` for ranges in shared buffers. Each range must contain complete UTF-8 scalars. Keep the input list and bytes unchanged until the synchronous call returns. Empty lists return empty arrays. Each returned ID array belongs to the caller. If only lengths are needed, count directly to avoid allocating per-document result arrays.
+
+A batch handle can be shared. Worker limits apply per call and are capped by document count and available processors. One worker runs inline. Parallel calls create a temporary pool, distribute work by input index and join all workers before returning. Each worker reuses a private encoder and clears it on exit. Packed workers use a 128 KiB recent-piece table each, plus variable scratch space. Prefer sequential calls for small lists and split very large collections into bounded batches. The methods retain input references for the duration of a call and allocate results for the whole batch.
+
+On a tokenizer rejection, no partial result is returned. Catch `TokenBatch.Failure` for the earliest failing document's zero-based `index()`, original `code()`, `unit()` and document-relative `position()`. For a slice the position is relative to the slice. Invalid slice ranges fail when constructed. Invalid options or parallelism are batch configuration errors.
+
+The clean Java 25 build passed 104 tests. The offline JSON comparison checked ordered String and UTF-8 batch IDs and counts against the individual results for 5,500 inputs and two additional 1,000-input converted vocabulary checks. The planning replay checked 60 document and option combinations across Llama 3.2, Qwen3 and gpt-oss in both JVM configurations. These are correctness checks. Batch throughput and allocation measurements remain open.
+
 ## Automatic file and directory loading
 
 Supply a local `Path` to a file or to a directory containing exactly one `tokenizer.json` or `*.gguf` candidate. Discovery is nonrecursive. Ambiguous directories require an explicit file. GGUF magic selects the binary reader. Other files must parse as strict UTF-8 tokenizer JSON. No runtime dependencies, network resolution, model execution or configuration sidecars are involved.

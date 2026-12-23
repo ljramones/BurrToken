@@ -53,6 +53,23 @@ public final class PlanningReplay {
                     cases++;
                 }
             }
+            var documents = List.of("A quiet crossing.", "", "🌊é東京", "<|eot_id|>", "a".repeat(4097),
+                    "12", "34", "<|im_start|>", "<|channel|>", "the ".repeat(100));
+            var bytes = documents.stream().map(s -> s.getBytes(UTF_8)).toList();
+            for (boolean parse : List.of(false, true)) {
+                var flagsForBatch = new EncodeOptions(false, parse);
+                var batch = t.batch(3);
+                var ids = batch.encode(documents, flagsForBatch);
+                var raw = batch.encodeUtf8(bytes, flagsForBatch);
+                var counts = batch.count(documents, flagsForBatch);
+                var rawCounts = batch.countUtf8(bytes, flagsForBatch);
+                for (int i = 0; i < documents.size(); i++) {
+                    int[] expected = t.encode(documents.get(i), flagsForBatch);
+                    if (!Arrays.equals(ids[i], expected) || !Arrays.equals(raw[i], expected)
+                            || counts[i] != expected.length || rawCounts[i] != expected.length)
+                        throw new AssertionError("batch");
+                }
+            }
             int updates = 0;
             long reused = 0, total = 0;
             for (boolean parse : List.of(false, true)) {

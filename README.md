@@ -1,6 +1,6 @@
 # BurrToken
 
-**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover optional model binding, prompt accounting, incremental edits, source alignment and evidence selection. The installation examples below refer to 1.1.0.
+**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover local tokenizer loading, ordered document batches, model binding, prompt accounting, incremental edits, source alignment and evidence selection. The installation examples below refer to 1.1.0.
 
 BurrToken is a standalone Java 25 tokenizer for training and inference. It gives NNJava and ExpressoInference a common tokenization contract. Version 0.2.0 supports Llama 3.1 and 3.2. Its scalar and Vector API paths reproduce the pinned llama.cpp token IDs on the published conformance cases.
 

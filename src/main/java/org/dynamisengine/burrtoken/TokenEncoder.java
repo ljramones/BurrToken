@@ -15,12 +15,17 @@ public final class TokenEncoder {
     private final PackedEncoder encoder;
 
     TokenEncoder(Tokenizer tokenizer, PackedEncoder.Vocabulary vocabulary, WordTable words, boolean vector) {
+        this(tokenizer, vocabulary, words, vector, PackedEncoder.MOST_RECENT_BITS);
+    }
+
+    TokenEncoder(Tokenizer tokenizer, PackedEncoder.Vocabulary vocabulary, WordTable words, boolean vector,
+                 int recentBits) {
         if (words != null && words.vocabulary != vocabulary) {
             throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Word table belongs to another tokenizer");
         }
         this.tokenizer = tokenizer;
         encoder = vocabulary == null ? null
-                : new PackedEncoder(vocabulary, words, PackedEncoder.MOST_RECENT_BITS, vector);
+                : new PackedEncoder(vocabulary, words, recentBits, vector);
     }
 
     /** Encode as {@link Tokenizer#encode} does. The caller owns the result. */

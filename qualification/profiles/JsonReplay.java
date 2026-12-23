@@ -12,6 +12,9 @@ public final class JsonReplay {
         var path = Path.of(args[0]);
         var t = args[2].equals("experimental") ? Tokenizer.loadExperimental(path) : Tokenizer.load(path);
         var options = new EncodeOptions(false, true);
+        var texts = new java.util.ArrayList<String>();
+        var inputs = new java.util.ArrayList<byte[]>();
+        var expected = new java.util.ArrayList<int[]>();
         int n = 0;
         for (String row : Files.readAllLines(Path.of(args[1]))) {
             var parts = row.split(":", 2);
@@ -23,8 +26,19 @@ public final class JsonReplay {
                     || t.count(text, options) != ids.length
                     || t.countUtf8(bytes, 0, bytes.length, options) != ids.length)
                 throw new AssertionError("Mismatch on row " + n);
+            texts.add(text);
+            inputs.add(bytes);
+            expected.add(ids);
             n++;
         }
+        var batch = t.batch(2);
+        int[][] rows = expected.toArray(int[][]::new);
+        int[] counts = expected.stream().mapToInt(ids -> ids.length).toArray();
+        if (!Arrays.deepEquals(rows, batch.encode(texts, options))
+                || !Arrays.deepEquals(rows, batch.encodeUtf8(inputs, options))
+                || !Arrays.equals(counts, batch.count(texts, options))
+                || !Arrays.equals(counts, batch.countUtf8(inputs, options)))
+            throw new AssertionError("Batch mismatch");
         System.out.println(t.definitionId() + " inputs=" + n);
     }
 }

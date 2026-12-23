@@ -50,6 +50,7 @@ class CountTest {
         var random = new Random(112);
         var samples = List.of("", "1234", " he", " the", "<tool>", "<|endoftext|>", "<|eot_id|>",
                 "é中", "é", "🚀", "\r\n", "a".repeat(4097), "1".repeat(222), "Ω!");
+        TokenBatchTest.check(tokenizer, samples, new EncodeOptions(true, true), 2);
         for (int i = 0; i < 60; i++) {
             String text = samples.get(i % samples.size()) + samples.get(random.nextInt(samples.size()));
             var options = new EncodeOptions(i % 2 == 0, i % 4 < 2);
