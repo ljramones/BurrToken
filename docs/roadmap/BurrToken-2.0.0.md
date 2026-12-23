@@ -483,6 +483,14 @@ The search allows at most `BOUNDED_EXTRA_EVALUATIONS` (256) additional candidate
 
 In the original 38 feasible invented cases BOUNDED matched exact utility. A separate six-token counterexample illustrates the limit. Two three-token groups worth four each prevent a single exchange from reaching three two-token groups worth three each. BOUNDED returns eight points and EXACT returns nine. Use EXACT when optimality is required within its supported size.
 
+### Evidence planner diagnostics
+
+Call `EvidencePlanner.selectWithDiagnostics(tokenizer, budget, groups, render, strategy)` for the same selection with an explanation. Use `plan()` for the ordinary result and `mandatoryIds()` for required groups and their transitive dependencies. Compare `firstPass().orElseThrow().selected()` when the first pass is present with the final IDs to see which groups were added or exchanged. `utilityGain()` measures the change in caller-supplied points since that first pass. EXACT leaves both optionals empty because it runs no greedy pass.
+
+`remainingTokens()` accounts for reserves. For each omission, `tokensIfAdded()` gives the entire prompt size after adding that group with dependencies to the final selection. Compare it with `budget.available()` to see the shortfall. For example, a nine-token candidate with five available needs four more tokens. Each entry describes one independent addition.
+
+`searchEvaluations()` counts rendered search candidates, including `extraEvaluations()` for retries or bounded exchanges. The mandatory rendering and final omission checks are separate. Diagnostics reuse those checks. `truncated()` is true only when the bounded limit prevented a further evaluation. A completed heuristic search can still miss the optimum. Keep diagnostics local when group IDs or prompt contents are sensitive.
+
 ### Initial snapshot verification at `9be95b7`, 23 December 2026
 
 - Offline Java 25 clean build passed 54 tests. This includes 24 independently enumerated six-group budgets, split UTF-8 chunks, invalid edits, randomized replacements, protected IDs and dynamic wrappers.

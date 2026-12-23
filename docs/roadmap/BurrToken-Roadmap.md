@@ -1,5 +1,7 @@
 # BurrToken roadmap
 
+**23 December 2026.** `EvidencePlanner.selectWithDiagnostics` explains mandatory selections, exchanges, utility gains, omitted group costs, remaining tokens and bounded search truncation. All four strategies preserved the rendering sequence in regression tests. The clean build passed 160 tests and packaged planning checks passed on three vocabularies.
+
 **23 December 2026.** Opt-in `BOUNDED` tries exchanges beyond the 16-group exact limit with at most 256 extra candidate renderings. A 304-optional-group fixture improved from six to eight utility points while keeping required evidence. A separate counterexample documents the optimality limit. All 156 tests and the three packaged vocabulary planning checks passed.
 
 **23 December 2026.** Opt-in `GREEDY_RECONSIDER` retries earlier omissions after the rendered prompt changes. It improved utility over GREEDY in one of 38 feasible invented cases and retained all first-pass groups. All 153 tests passed, along with packaged planning checks for Llama 3.2, Qwen3 and GPT-OSS.

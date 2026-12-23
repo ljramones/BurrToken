@@ -5,6 +5,9 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
@@ -48,17 +51,69 @@ public final class EvidencePlanner {
         return select(tokenizer, budget, groups, render, strategy, null);
     }
 
+    /** The actual first greedy pass, including mandatory dependencies. */
+    public record FirstPass(List<String> selected, long utility, int tokens) {
+        public FirstPass {
+            selected = List.copyOf(selected);
+        }
+    }
+
+    /** Search evaluations exclude mandatory rendering and final omission checks.
+     * tokensIfAdded gives the full prompt size with each omission and its dependencies added.
+     * A bounded search is truncated only if the cap prevented another evaluation. */
+    public record Diagnostics(Plan plan, List<String> mandatoryIds, Map<String, Integer> tokensIfAdded,
+                              Optional<FirstPass> firstPass, long searchEvaluations,
+                              long extraEvaluations, boolean truncated) {
+        public Diagnostics {
+            mandatoryIds = List.copyOf(mandatoryIds);
+            tokensIfAdded = Map.copyOf(tokensIfAdded);
+        }
+
+        /** Empty for EXACT, which does not run a greedy comparison. */
+        public OptionalLong utilityGain() {
+            return firstPass.isEmpty() ? OptionalLong.empty()
+                    : OptionalLong.of(plan.utility() - firstPass.get().utility());
+        }
+
+        public int remainingTokens() {
+            return plan.report().remaining();
+        }
+    }
+
+    private static final class Trace {
+        List<String> mandatoryIds;
+        final Map<String, Integer> tokensIfAdded = new HashMap<>();
+        FirstPass first;
+        long evaluations;
+        long extra;
+        boolean truncated;
+    }
+
+    /** Collect diagnostics during selection without additional prompt rendering or counting. */
+    public static Diagnostics selectWithDiagnostics(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
+                                                    Function<List<String>, Prompt> render, Strategy strategy) {
+        var trace = new Trace();
+        var plan = select(tokenizer, budget, groups, render, strategy, null, trace);
+        return new Diagnostics(plan, trace.mandatoryIds, trace.tokensIfAdded, Optional.ofNullable(trace.first),
+                trace.evaluations, trace.extra, trace.truncated);
+    }
+
     interface CountCache {
         int measure(Prompt prompt, ToIntFunction<Prompt> count);
     }
 
     static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
                        Function<List<String>, Prompt> render, Strategy strategy, CountCache counts) {
+        return select(tokenizer, budget, groups, render, strategy, counts, null);
+    }
+
+    private static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
+                               Function<List<String>, Prompt> render, Strategy strategy, CountCache counts, Trace trace) {
         var encoder = tokenizer.newEncoder();
         try {
             ToIntFunction<Prompt> count = p -> p.count(tokenizer, encoder);
             return search(tokenizer, counts == null ? count : p -> counts.measure(p, count), budget,
-                    List.copyOf(groups), render, strategy);
+                    List.copyOf(groups), render, strategy, trace);
         } finally {
             encoder.clear();
         }
@@ -66,7 +121,7 @@ public final class EvidencePlanner {
 
     private static Plan search(Tokenizer tokenizer, ToIntFunction<Prompt> count,
                                Prompt.Budget budget, List<Group> groups,
-                               Function<List<String>, Prompt> render, Strategy strategy) {
+                               Function<List<String>, Prompt> render, Strategy strategy, Trace trace) {
         var index = new HashMap<String, Integer>();
         var closures = new ArrayList<BitSet>();
         var required = new BitSet();
@@ -89,6 +144,7 @@ public final class EvidencePlanner {
         var best = evaluate(count, groups, render, required);
         int mandatory = best.tokens;
         if (mandatory > budget.available()) throw new IllegalArgumentException("Mandatory rendering exceeds budget");
+        if (trace != null) trace.mandatoryIds = best.ids;
         switch (strategy) {
             case EXACT -> {
                 // Explore high masks first. An entire subtree can be skipped only when its
@@ -107,6 +163,7 @@ public final class EvidencePlanner {
                     for (int j = 0; j < optional.size(); j++)
                         if ((mask & (1 << j)) != 0) bits.or(closures.get(optional.get(j)));
                     if (bits.cardinality() != required.cardinality() + Integer.bitCount(mask)) continue;
+                    if (trace != null) trace.evaluations++;
                     var candidate = evaluate(count, groups, render, bits);
                     if (candidate.tokens > budget.available()) continue;
                     if (candidate.utility > best.utility || candidate.utility == best.utility &&
@@ -120,26 +177,32 @@ public final class EvidencePlanner {
                 var input = groups;
                 optional.sort(Comparator.comparingInt((Integer i) -> input.get(i).utility()).reversed());
                 int end = optional.size();
-                int retryEnd = 0;
-                while (end > 0) {
+                int retryEnd;
+                do {
                     retryEnd = 0;
                     for (int j = 0; j < end; j++) {
                         int i = optional.get(j);
                         if (best.bits.get(i)) continue;
                         var bits = (BitSet) best.bits.clone();
                         bits.or(closures.get(i));
+                        if (trace != null) {
+                            trace.evaluations++;
+                            if (trace.first != null) trace.extra++;
+                        }
                         var candidate = evaluate(count, groups, render, bits);
                         if (candidate.tokens <= budget.available()) {
                             best = candidate;
                             retryEnd = j;
                         }
                     }
+                    if (trace != null && trace.first == null)
+                        trace.first = new FirstPass(best.ids, best.utility, best.tokens);
                     // Only rejections before the last addition saw a different selection.
                     end = strategy == Strategy.GREEDY_RECONSIDER ? retryEnd : 0;
-                }
+                } while (end > 0);
                 if (strategy == Strategy.BOUNDED && best.bits.cardinality() < groups.size())
                     best = improve(best, optional, retryEnd, closures, budget.available(),
-                            bits -> evaluate(count, groups, render, bits));
+                            bits -> evaluate(count, groups, render, bits), trace);
             }
         }
         var omissions = new ArrayList<Omission>();
@@ -147,7 +210,9 @@ public final class EvidencePlanner {
             if (best.bits.get(i)) continue;
             var bits = (BitSet) best.bits.clone();
             bits.or(closures.get(i));
-            var reason = evaluate(count, groups, render, bits).tokens > budget.available()
+            int tokens = evaluate(count, groups, render, bits).tokens;
+            if (trace != null) trace.tokensIfAdded.put(groups.get(i).id(), tokens);
+            var reason = tokens > budget.available()
                     ? Reason.OVER_BUDGET_WITH_SELECTION
                     : strategy == Strategy.BOUNDED ? Reason.FITS_WITH_SELECTION
                     : strategy == Strategy.GREEDY ? Reason.FITS_AFTER_LATER_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
@@ -161,7 +226,7 @@ public final class EvidencePlanner {
     // Refill the unchanged baseline first, then try dropping each selected optional group
     // and its dependents. Every trial starts from the same greedy result.
     private static Choice improve(Choice baseline, List<Integer> priority, int retryEnd, List<BitSet> closures,
-                                  int available, Function<BitSet, Choice> evaluate) {
+                                  int available, Function<BitSet, Choice> evaluate, Trace trace) {
         Choice best = baseline;
         int remaining = BOUNDED_EXTRA_EVALUATIONS;
         for (int trial = -1; trial < priority.size(); trial++) {
@@ -179,7 +244,14 @@ public final class EvidencePlanner {
             for (int j = 0; j < end; j++) {
                 int i = priority.get(j);
                 if (selected.get(i) || drop >= 0 && closures.get(i).get(drop)) continue;
-                if (remaining == 0) return best;
+                if (remaining == 0) {
+                    if (trace != null) trace.truncated = true;
+                    return best;
+                }
+                if (trace != null) {
+                    trace.evaluations++;
+                    trace.extra++;
+                }
                 remaining--;
                 var bits = (BitSet) selected.clone();
                 bits.or(closures.get(i));
