@@ -15,7 +15,9 @@ public final class TokenSession implements AutoCloseable {
     private final Tokenizer tokenizer;
     private final TokenEncoder encoder;
     private final EncodeOptions options;
-    private int[] sealed = {}, open = {};
+    private int[] sealed = {};
+    private int openCount;
+    private int length;
     private byte[] text = {}, pending = {};
     private boolean closed;
 
@@ -24,7 +26,7 @@ public final class TokenSession implements AutoCloseable {
         this.tokenizer = tokenizer;
         this.options = TokenAlignment.lossless(options);
         encoder = tokenizer.newEncoder();
-        open = encoder.encode("", options);
+        openCount = encoder.count("", options);
     }
 
     private void ready() {
@@ -33,18 +35,30 @@ public final class TokenSession implements AutoCloseable {
 
     public int count() {
         ready();
-        return Math.addExact(sealed.length, open.length);
+        return Math.addExact(sealed.length, openCount);
     }
 
     public int[] ids() {
         int[] result = Arrays.copyOf(sealed, count());
-        System.arraycopy(open, 0, result, sealed.length, open.length);
+        copyOpen(result);
         return result;
+    }
+
+    private EncodeOptions flags() {
+        return sealed.length == 0 ? options : new EncodeOptions(false, options.parseSpecial());
+    }
+
+    private void copyOpen(int[] target) {
+        int[] open = encoder.encodeUtf8(text, 0, length, flags());
+        System.arraycopy(open, 0, target, sealed.length, openCount);
     }
 
     public int append(String value) {
         ready();
-        return replace(text.length, text.length, value);
+        if (!UTF_8.newEncoder().canEncode(value)) throw new IllegalArgumentException("Invalid UTF-16");
+        byte[] bytes = value.getBytes(UTF_8);
+        feed(bytes, 0, bytes.length, true);
+        return count();
     }
 
     public int replace(int start, int end, String value) {
@@ -56,27 +70,27 @@ public final class TokenSession implements AutoCloseable {
 
     public int replaceUtf8(int start, int end, byte[] input, int offset, int length) {
         ready();
-        Objects.checkFromToIndex(start, end, text.length);
+        Objects.checkFromToIndex(start, end, this.length);
         Objects.checkFromIndexSize(offset, length, input.length);
         if (inside(start) || inside(end)) throw new IllegalArgumentException("Edit splits a scalar");
-        byte[] next = new byte[Math.addExact(text.length - (end - start), length)];
+        byte[] next = new byte[Math.addExact(this.length - (end - start), length)];
         System.arraycopy(text, 0, next, 0, start);
         System.arraycopy(input, offset, next, start, length);
-        System.arraycopy(text, end, next, start + length, text.length - end);
+        System.arraycopy(text, end, next, start + length, this.length - end);
         update(next, next.length);
         return count();
     }
 
     private boolean inside(int at) {
-        return at < text.length && (text[at] & 192) == 128;
+        return at < length && (text[at] & 192) == 128;
     }
 
     private void update(byte[] next, int length) {
-        var flags = sealed.length == 0 ? options : new EncodeOptions(false, options.parseSpecial());
-        int[] ids = encoder.encodeUtf8(next, 0, length, flags);
-        Math.addExact(sealed.length, ids.length);
-        text = length == next.length ? next : Arrays.copyOf(next, length);
-        open = ids;
+        int n = encoder.countUtf8(next, 0, length, flags());
+        Math.addExact(sealed.length, n);
+        text = next;
+        this.length = length;
+        openCount = n;
     }
 
     /** Accept arbitrary UTF-8 chunks. Returns false while a scalar is incomplete.
@@ -84,20 +98,23 @@ public final class TokenSession implements AutoCloseable {
     public boolean feed(byte[] input, int offset, int length, boolean end) {
         if (closed) throw new IllegalStateException("Closed");
         Objects.checkFromIndexSize(offset, length, input.length);
-        int at = Math.addExact(text.length, pending.length);
-        byte[] next = Arrays.copyOf(text, Math.addExact(at, length));
-        System.arraycopy(pending, 0, next, text.length, pending.length);
+        int at = Math.addExact(this.length, pending.length);
+        int used = Math.addExact(at, length);
+        // Only the committed prefix is visible. A refused suffix is overwritten on retry.
+        byte[] next = used <= text.length ? text : Arrays.copyOf(text,
+                Math.max(used, (int) Math.min(Integer.MAX_VALUE - 8L, text.length * 3L / 2)));
+        System.arraycopy(pending, 0, next, this.length, pending.length);
         System.arraycopy(input, offset, next, at, length);
-        int limit = next.length;
-        if (!end && limit > text.length && next[limit - 1] < 0) {
+        int limit = used;
+        if (!end && limit > this.length && next[limit - 1] < 0) {
             int lead = limit - 1;
-            while (lead > text.length && (next[lead] & 192) == 128 && limit - lead < 4) lead--;
+            while (lead > this.length && (next[lead] & 192) == 128 && limit - lead < 4) lead--;
             var tail = ByteBuffer.wrap(next, lead, limit - lead);
             var status = UTF_8.newDecoder().decode(tail, CharBuffer.allocate(4), false);
             if (status.isUnderflow()) limit = tail.position();
         }
         update(next, limit);
-        pending = Arrays.copyOfRange(next, limit, next.length);
+        pending = limit == used && pending.length == 0 ? pending : Arrays.copyOfRange(next, limit, used);
         return pending.length == 0;
     }
 
@@ -113,17 +130,16 @@ public final class TokenSession implements AutoCloseable {
         Objects.checkIndex(id, tokenizer.vocabularySize());
         int n = count();
         int[] next = Arrays.copyOf(sealed, Math.addExact(n, 1));
-        System.arraycopy(open, 0, next, sealed.length, open.length);
+        copyOpen(next);
         next[n] = id;
         sealed = next;
-        open = new int[0];
+        openCount = length = 0;
         text = new byte[0];
     }
 
     @Override public void close() {
         closed = true;
         Arrays.fill(text, (byte) 0);
-        Arrays.fill(open, 0);
         Arrays.fill(sealed, 0);
         discardPending();
         encoder.clear();

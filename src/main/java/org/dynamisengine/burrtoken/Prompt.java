@@ -83,6 +83,10 @@ public final class Prompt {
 
     /** Count each contiguous literal run once, avoiding marginal accounting during search. */
     public int count(Tokenizer tokenizer) {
+        return count(tokenizer, null);
+    }
+
+    int count(Tokenizer tokenizer, TokenEncoder encoder) {
         int total = options.addBos() ? 1 : 0;
         if (total != 0 && tokenizer.bosTokenId() < 0) throw new IllegalArgumentException("Missing BOS");
         var literal = new EncodeOptions(false, false);
@@ -106,7 +110,9 @@ public final class Prompt {
                     at += piece.length;
                 }
             }
-            total = Math.addExact(total, tokenizer.encodeUtf8(bytes, 0, length, literal).length);
+            int count = encoder == null ? tokenizer.countUtf8(bytes, 0, length, literal)
+                    : encoder.countUtf8(bytes, 0, length, literal);
+            total = Math.addExact(total, count);
         }
         return total;
     }

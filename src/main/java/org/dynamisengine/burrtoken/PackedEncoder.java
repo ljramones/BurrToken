@@ -239,12 +239,17 @@ final class PackedEncoder {
         return true;
     }
 
+    /** Include deferred merges without expanding them into an output array. */
+    int count() {
+        int total = size - holes;
+        for (int i = 0; i < holes; i++) total += (int) spans[(int) gaps[i]];
+        return total;
+    }
+
     /** The IDs, with those of the merged pieces in their places. */
     int[] result() {
         if (holes == 0) return Arrays.copyOf(output, size);
-        int total = size - holes;
-        for (int i = 0; i < holes; i++) total += (int) spans[(int) gaps[i]];
-        int[] ids = new int[total];
+        int[] ids = new int[count()];
         int from = 0, to = 0;
         for (int i = 0; i < holes; i++) {
             int hole = (int) (gaps[i] >>> 32), plain = hole - from;

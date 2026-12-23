@@ -52,8 +52,25 @@ public final class TokenizerDefinition {
      */
     public TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
                                String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos) {
+        this(model, preTokenizer, flags, vocabulary, tokenTypes, merges, bos, eos, false);
+    }
+
+    /**
+     * Explicit opt-in to unqualified survey splitting rules for byte-level BPE.
+     * Requires an explicit clean_spaces setting. No model identity or default is inferred.
+     */
+    public static TokenizerDefinition experimentalBpe(String preTokenizer, Map<String, Boolean> flags,
+            String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos) {
+        if (flags == null || flags.get("clean_spaces") == null || preTokenizer == null)
+            throw new InvalidArgument(INVALID_DEFINITION, "Survey profiles require a name and clean_spaces");
+        return new TokenizerDefinition("gpt2", preTokenizer, flags, vocabulary, tokenTypes, merges, bos, eos, true);
+    }
+
+    private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
+            String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
         boolean llama = "gpt2".equals(model) && "llama-bpe".equals(preTokenizer);
-        profile = llama || !"gpt2".equals(model) || preTokenizer == null ? null : Profile.GENERAL.get(preTokenizer);
+        profile = experimental ? Profile.experimental(preTokenizer, flags.get("clean_spaces"))
+                : llama || !"gpt2".equals(model) || preTokenizer == null ? null : Profile.GENERAL.get(preTokenizer);
         if (!llama && profile == null) {
             throw new InvalidArgument(UNSUPPORTED_RULE, "Unsupported tokenizer profile");
         }

@@ -32,11 +32,20 @@ public final class EvidencePlanner {
 
     private record Choice(BitSet bits, List<String> ids, Prompt prompt, long utility, int tokens) {}
 
-    /** Exact search is bounded to 12 optional groups. Greedy prioritizes utility, then input order.
+    /** Exact search is bounded to 16 optional groups. Greedy prioritizes utility, then input order.
      * Each dependency must refer to an earlier group, making cycles impossible. */
     public static Plan select(Tokenizer tokenizer, Prompt.Budget budget, List<Group> groups,
                               Function<List<String>, Prompt> render, Strategy strategy) {
-        groups = List.copyOf(groups);
+        var encoder = tokenizer.newEncoder();
+        try {
+            return search(tokenizer, encoder, budget, List.copyOf(groups), render, strategy);
+        } finally {
+            encoder.clear();
+        }
+    }
+
+    private static Plan search(Tokenizer tokenizer, TokenEncoder encoder, Prompt.Budget budget, List<Group> groups,
+                               Function<List<String>, Prompt> render, Strategy strategy) {
         var index = new HashMap<String, Integer>();
         var closures = new ArrayList<BitSet>();
         var required = new BitSet();
@@ -54,20 +63,36 @@ public final class EvidencePlanner {
         }
         var optional = new ArrayList<Integer>();
         for (int i = 0; i < groups.size(); i++) if (!required.get(i)) optional.add(i);
-        var best = evaluate(tokenizer, groups, render, required);
+        if (strategy == Strategy.EXACT && optional.size() > 16)
+            throw new IllegalArgumentException("Exact search limit exceeded");
+        var best = evaluate(tokenizer, encoder, groups, render, required);
         int mandatory = best.tokens;
         if (mandatory > budget.available()) throw new IllegalArgumentException("Mandatory rendering exceeds budget");
         switch (strategy) {
             case EXACT -> {
-                if (optional.size() > 12) throw new IllegalArgumentException("Exact search limit exceeded");
-                for (int mask = 1; mask < (1 << optional.size()); mask++) {
+                // Explore high masks first. An entire subtree can be skipped only when its
+                // utility upper bound loses. Token counts need not be monotone under edits.
+                long fixedUtility = best.utility;
+                int bestMask = 0;
+                for (int mask = (1 << optional.size()) - 1; mask > 0; mask--) {
+                    long upper = fixedUtility;
+                    for (int j = 0; j < optional.size(); j++)
+                        if ((mask & (1 << j)) != 0) upper += groups.get(optional.get(j)).utility();
+                    if (upper < best.utility) {
+                        mask &= mask + 1; // All combinations of trailing ones have at most this utility.
+                        continue;
+                    }
                     var bits = (BitSet) required.clone();
                     for (int j = 0; j < optional.size(); j++)
                         if ((mask & (1 << j)) != 0) bits.or(closures.get(optional.get(j)));
                     if (bits.cardinality() != required.cardinality() + Integer.bitCount(mask)) continue;
-                    var candidate = evaluate(tokenizer, groups, render, bits);
-                    if (candidate.tokens <= budget.available() && (candidate.utility > best.utility ||
-                            candidate.utility == best.utility && candidate.tokens < best.tokens)) best = candidate;
+                    var candidate = evaluate(tokenizer, encoder, groups, render, bits);
+                    if (candidate.tokens > budget.available()) continue;
+                    if (candidate.utility > best.utility || candidate.utility == best.utility &&
+                            (candidate.tokens < best.tokens || candidate.tokens == best.tokens && mask < bestMask)) {
+                        best = candidate;
+                        bestMask = mask;
+                    }
                 }
             }
             case GREEDY -> {
@@ -77,7 +102,7 @@ public final class EvidencePlanner {
                     if (best.bits.get(i)) continue;
                     var bits = (BitSet) best.bits.clone();
                     bits.or(closures.get(i));
-                    var candidate = evaluate(tokenizer, groups, render, bits);
+                    var candidate = evaluate(tokenizer, encoder, groups, render, bits);
                     if (candidate.tokens <= budget.available()) best = candidate;
                 }
             }
@@ -87,7 +112,7 @@ public final class EvidencePlanner {
             if (best.bits.get(i)) continue;
             var bits = (BitSet) best.bits.clone();
             bits.or(closures.get(i));
-            var reason = evaluate(tokenizer, groups, render, bits).tokens > budget.available()
+            var reason = evaluate(tokenizer, encoder, groups, render, bits).tokens > budget.available()
                     ? Reason.OVER_BUDGET_WITH_SELECTION : Reason.LOWER_OR_EQUAL_UTILITY;
             omissions.add(new Omission(groups.get(i).id(), reason));
         }
@@ -96,11 +121,11 @@ public final class EvidencePlanner {
         return new Plan(best.ids, omissions, best.utility, mandatory, strategy, best.prompt, report);
     }
 
-    private static Choice evaluate(Tokenizer tokenizer, List<Group> groups,
+    private static Choice evaluate(Tokenizer tokenizer, TokenEncoder encoder, List<Group> groups,
                                    Function<List<String>, Prompt> render, BitSet bits) {
         var ids = bits.stream().mapToObj(i -> groups.get(i).id()).toList();
         long utility = bits.stream().mapToLong(i -> groups.get(i).utility()).sum();
         var prompt = render.apply(ids);
-        return new Choice(bits, ids, prompt, utility, prompt.count(tokenizer));
+        return new Choice(bits, ids, prompt, utility, prompt.count(tokenizer, encoder));
     }
 }

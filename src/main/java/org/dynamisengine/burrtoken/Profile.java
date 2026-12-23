@@ -42,6 +42,39 @@ final class Profile {
             "qwen2", new Profile("qwen2", false, false, -1, QWEN2),
             "gpt-4o", new Profile("gpt-4o", false, false, -1, GPT4O));
 
+    // Literal splitting expressions from the b12977 survey. Compile only on explicit opt-in.
+    private static final class Survey {
+        static final Map<String, List<String>> RULES = Map.ofEntries(
+            Map.entry("deepseek-llm", List.of("[\r\n]",
+                    "\\s?[A-Za-zµÀ-ÖØ-öø-ƺƼ-ƿǄ-ʓʕ-ʯͰ-ͳͶͷͻ-ͽͿΆΈ-ΊΌΎ-ΡΣ-ϵϷ-ҁҊ-ԯԱ-ՖႠ-ჅᎠ-Ᏽᏸ-ᏽᲐ-ᲺᲽ-Ჿᴀ-ᴫᵫ-ᵷᵹ-ᶚḀ-ἕἘ-Ἕἠ-ὅὈ-Ὅὐ-ὗὙὛὝὟ-ώᾀ-ᾴᾶ-ᾼιῂ-ῄῆ-ῌῐ-ΐῖ-Ίῠ-Ῥῲ-ῴῶ-ῼℂℇℊ-ℓℕℙ-ℝℤΩℨK-ℭℯ-ℴℹℼ-ℿⅅ-ⅉⅎↃↄⰀ-ⱻⱾ-ⳤⳫ-ⳮⳲⳳꙀ-ꙭꚀ-ꚛꜢ-ꝯꝱ-ꞇꞋ-ꞎꭰ-ꮿﬀ-ﬆﬓ-ﬗＡ-Ｚａ-ｚ𐐀-𐑏𐒰-𐓓𐓘-𐓻𐲀-𐲲𐳀-𐳲𑢠-𑣟𞤀-𞥃]+",
+                    "\\s?[!-/:-~！-／：-～‘-‟　-。]+",
+                    "\\s+$",
+                    "[一-龥ࠀ-一가-퟿]+",
+                    "\\p{N}+")),
+            Map.entry("deepseek-coder", List.of("[\r\n]",
+                    "\\s?\\p{L}+",
+                    "\\s?\\p{P}+",
+                    "[一-龥ࠀ-一가-퟿]+",
+                    "\\p{N}")),
+            Map.entry("falcon", List.of("[\\p{P}\\$\\+<=>\\^~\\|`]+",
+                    GPT2,
+                    "[0-9][0-9][0-9]")),
+            Map.entry("mpt", List.of(GPT2)),
+            Map.entry("starcoder", List.of("\\p{N}",
+                    GPT2)),
+            Map.entry("refact", List.of("\\p{N}",
+                    GPT2)),
+            Map.entry("command-r", List.of("\\p{N}",
+                    GPT2)),
+            Map.entry("qwen35", List.of("(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\\r\\n\\p{L}\\p{N}]?[\\p{L}\\p{M}]+|\\p{N}| ?[^\\s\\p{L}\\p{M}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+")));
+    }
+
+    static Profile experimental(String name, boolean cleanSpaces) {
+        var rules = Survey.RULES.get(name);
+        if (rules == null) throw new InvalidArgument(TokenizerFailure.Code.UNSUPPORTED_RULE, "Unknown survey profile");
+        return new Profile(name, false, cleanSpaces, -1, rules.toArray(String[]::new));
+    }
+
     /** Llama 3 through the general path, only to check the general path against the qualified one. */
     static final Profile LLAMA3 = new Profile("llama-bpe", true, true, -1, LLAMA3_RULE);
 

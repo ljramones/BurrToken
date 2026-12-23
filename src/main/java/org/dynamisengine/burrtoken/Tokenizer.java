@@ -211,6 +211,13 @@ public final class Tokenizer {
                 text, options);
     }
 
+    /** Same result as encode(text, options).length, without constructing the final ID array on packed paths. */
+    public int count(String text, EncodeOptions options) {
+        int length = text == null ? 0 : text.length();
+        return count(vocabulary == null ? null : new PackedEncoder(vocabulary, null, recentBits(length), vector),
+                text, options);
+    }
+
     /** Room for one short piece per 64 characters, from 16 to 8,192. Only pieces that are not one token need it. */
     private static int recentBits(int length) {
         return Math.clamp(32 - Integer.numberOfLeadingZeros(length >>> 6), 4, 13);
@@ -235,21 +242,46 @@ public final class Tokenizer {
                 input, offset, length, options);
     }
 
+    /** Equivalent to encodeUtf8(input, offset, length, options).length, including slice-relative errors. */
+    public int countUtf8(byte[] input, int offset, int length, EncodeOptions options) {
+        return countUtf8(vocabulary == null ? null : new PackedEncoder(vocabulary, null, recentBits(Math.max(0, length)), vector),
+                input, offset, length, options);
+    }
+
+    int countUtf8(PackedEncoder encoder, byte[] input, int offset, int length, EncodeOptions options) {
+        String text = prepareUtf8(encoder, input, offset, length, options);
+        if (text == null) return encoder.count();
+        try {
+            return count(encoder, text, options);
+        } catch (InvalidArgument failure) {
+            throw bytePosition(text, failure);
+        }
+    }
+
     int[] encodeUtf8(PackedEncoder encoder, byte[] input, int offset, int length, EncodeOptions options) {
+        String text = prepareUtf8(encoder, input, offset, length, options);
+        if (text == null) return encoder.result();
+        try {
+            return encode(encoder, text, options);
+        } catch (InvalidArgument failure) {
+            throw bytePosition(text, failure);
+        }
+    }
+
+    private static InvalidArgument bytePosition(String text, InvalidArgument failure) {
+        if (failure.unit() != UTF16_INDEX) return failure;
+        int at = text.substring(0, (int) failure.position()).getBytes(StandardCharsets.UTF_8).length;
+        return new InvalidArgument(failure.code(), UTF8_INDEX, at, failure.getMessage());
+    }
+
+    /** Returns decoded fallback text, or null when the packed encoder has consumed the slice. */
+    private String prepareUtf8(PackedEncoder encoder, byte[] input, int offset, int length, EncodeOptions options) {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (input == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
         Objects.checkFromIndexSize(offset, length, input.length);
         // Families on the general path, and any without the packed encoder, decode and take the String path.
         if (general != null || encoder == null || (options.parseSpecial() && controlsByPrefix == null)) {
-            String text = strictText(input, offset, length);
-            try {
-                return encode(encoder, text, options);
-            } catch (InvalidArgument failure) {
-                if (failure.unit() != UTF16_INDEX) throw failure;
-                // Report the place as a byte index into the caller's input, as the byte path does.
-                int at = text.substring(0, (int) failure.position()).getBytes(StandardCharsets.UTF_8).length;
-                throw new InvalidArgument(failure.code(), UTF8_INDEX, at, failure.getMessage());
-            }
+            return strictText(input, offset, length);
         }
         encoder.begin();
         if (options.addBos()) encoder.append(bos);
@@ -278,7 +310,7 @@ public final class Tokenizer {
             }
         }
         malformedAt(encoder.appendUtf8(input, start, end - start), offset);
-        return encoder.result();
+        return null;
     }
 
     private static void malformedAt(int at, int offset) {
@@ -304,7 +336,17 @@ public final class Tokenizer {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
         if (general != null) return general.encode(text, bos, options, encoder);
-        if (encoder == null) return encodeReference(text, options);
+        return encoder != null && fill(encoder, text, options) ? encoder.result() : encodeReference(text, options);
+    }
+
+    int count(PackedEncoder encoder, String text, EncodeOptions options) {
+        if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
+        if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        if (general != null) return general.count(text, bos, options, encoder);
+        return encoder != null && fill(encoder, text, options) ? encoder.count() : encodeReference(text, options).length;
+    }
+
+    private boolean fill(PackedEncoder encoder, String text, EncodeOptions options) {
         encoder.begin();
         if (options.addBos()) encoder.append(bos);
         int start = 0;
@@ -319,7 +361,7 @@ public final class Tokenizer {
         }
         valid = valid && encoder.append(text.substring(start));
         // The reference reports where malformed text is in the complete input.
-        return valid ? encoder.result() : encodeReference(text, options);
+        return valid;
     }
 
     /** The original scalar implementation, kept to check the others. */

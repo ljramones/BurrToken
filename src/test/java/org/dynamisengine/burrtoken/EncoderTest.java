@@ -614,6 +614,10 @@ class EncoderTest {
                     Utf8Budget.plan(tokenizer, slice(""), List.of(), slice(""), 10, 0, options));
     }
 
+    @Test void countDirectUtf8() {
+        CountTest.checkCounts(tokenizer);
+    }
+
     @Test void incrementalDirectUtf8() {
         PlanningTest.checkSplits(tokenizer);
     }

@@ -1,6 +1,6 @@
 # BurrToken roadmap
 
-**23 December 2026.** [2.0.0 development snapshot](BurrToken-2.0.0.md) builds on 1.1.0. Five opt-in APIs passed 54 tests and packaged scalar and vector replay. Release qualification remains open.
+**23 December 2026.** [2.0.0 development snapshot](BurrToken-2.0.0.md) builds on 1.1.0. BT-006 through BT-009 add eight experimental BPE profiles, exact count APIs, session buffer reuse and utility pruning for up to 16 optional groups. Native model qualification and performance measurements remain open.
 
 **Current roadmap · 18 December 2026**
 

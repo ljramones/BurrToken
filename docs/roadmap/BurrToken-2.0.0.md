@@ -2,9 +2,29 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## BT-006 through BT-009 · implementation follow-up
+
+### Count without returning IDs
+
+Use `tokenizer.count(text, options)` or `tokenizer.countUtf8(bytes, offset, length, options)`. A reusable `TokenEncoder` provides the same calls and owns potentially sensitive scratch space. Clear it between users. Counts include the requested BOS and use the same validation and special-token handling as encoding. Packed paths still store intermediate IDs but skip final expansion and copying. General reference paths count emissions. The fallback for unpackable Llama definitions can still materialize IDs.
+
+Sessions grow the byte buffer on demand and count the editable run without retaining its final IDs. Reading IDs or inserting an explicit ID encodes that run again. Adjacent text edits still require recounting the open run. Use the original encode methods when the only goal is a complete ID sequence.
+
+### Experimental byte-level BPE
+
+`TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. SentencePiece and raw-text BPE still require separate implementations.
+
+[SurveyTest](../../src/test/java/org/dynamisengine/burrtoken/SurveyTest.java) records a differential check against the earlier Java survey implementation with its b12977 profile table and character flags. Each rule set used an invented vocabulary containing all bytes followed by all ordered byte pairs in numeric order. Each of 400 seeded inputs per profile contributes one byte of token count followed by little-endian 32-bit IDs to the SHA-256 digest. All 3,200 inputs matched. Full model vocabulary and native oracle qualification remain separate.
+
+### Planner and correctness checks
+
+The planner now reuses one request-local encoder. Exact search visits larger masks first and prunes a subtree only when its maximum utility is strictly lower than the best feasible utility. Equal scores still compete on size and original mask order. Work remains exponential in the worst case.
+
+[CountReplay](../../qualification/scalar/CountReplay.java) uses the existing conformance suite. Compile with ScalarParity against the snapshot runtime and staged 1.1.0 conformance jar. Supply the definition directory and pinned identity used by BurrSubject. Run with and without the incubator vector module. The original consumer can still be compiled against 1.1.0 and run unchanged. These checks exercise correctness only. Benchmarking remains deferred and unscheduled.
+
 ## Development snapshot
 
-The `2.0.0-SNAPSHOT` jar adds five opt-in APIs. Its ordinary tokenizer entry points and all 25 original class files match staged 1.1.0. The published shared planner roadmap from `bb4e009` is carried forward. The new context budget never changes vocabulary IDs or creates learned tuples.
+The `2.0.0-SNAPSHOT` jar adds five opt-in APIs. The first snapshot at `9be95b7` retained all 25 staged 1.1.0 classes byte-for-byte. Subsequent changes share encoding logic with counting. The published shared planner roadmap from `bb4e009` is carried forward. The new context budget never changes vocabulary IDs or creates learned tuples.
 
 ### Model binding and prompt accounting
 
@@ -49,9 +69,9 @@ var plan = EvidencePlanner.select(tokenizer, budget, groups, selected -> {
 int[] selectedIds = plan.prompt().ids(tokenizer);
 ```
 
-EXACT maximizes summed nonnegative utility over up to 12 optional groups after mandatory closure. It breaks ties by fewer tokens then first enumerated subset. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
+EXACT maximizes summed nonnegative utility over up to 16 optional groups after mandatory closure. It breaks ties by fewer tokens then smallest input-order bit mask. GREEDY tries high utility first, breaking ties by input order. It can miss combinations and does not retry earlier rejections. Omissions describe adding a group to the final selection. Both strategies reject mandatory overflow and recheck the final rendering. In an invented four-token case greedy chose one four-token group worth five points. Exact selected two smaller groups worth six together. The score represents caller priorities only.
 
-### Development verification, 23 December 2026
+### Initial snapshot verification at `9be95b7`, 23 December 2026
 
 - Offline Java 25 clean build passed 54 tests. This includes 24 independently enumerated six-group budgets, split UTF-8 chunks, invalid edits, randomized replacements, protected IDs and dynamic wrappers.
 - A consumer compiled against the staged 1.1.0 jar ran against the snapshot. Both scalar and vector replayed 2,660 pinned encodes, 5,320 decodes and 128,256 pieces per mode. Each of three UTF-8 paths per mode passed 2,660 pinned encodes, 3,094 String comparisons, 2,447 refusals and five range checks.

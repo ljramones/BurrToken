@@ -37,6 +37,16 @@ public final class TokenEncoder {
         return tokenizer.encodeUtf8(encoder, input, offset, length, options);
     }
 
+    /** Count using this encoder's request-local scratch space. */
+    public int count(String text, EncodeOptions options) {
+        return tokenizer.count(encoder, text, options);
+    }
+
+    /** Count a strict UTF-8 slice, with the same options and failures as encodeUtf8. */
+    public int countUtf8(byte[] input, int offset, int length, EncodeOptions options) {
+        return tokenizer.countUtf8(encoder, input, offset, length, options);
+    }
+
     /**
      * Forget this encoder's words and zero its buffers. A shared {@link WordTable} keeps its own. Buffers the encoder
      * outgrew earlier, and copies made by the garbage collector, are not zeroed, so this is not a secure erase.

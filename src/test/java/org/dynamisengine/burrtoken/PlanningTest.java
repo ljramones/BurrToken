@@ -174,7 +174,7 @@ class PlanningTest {
         for (var groups : List.of(List.of(b), List.of(a, a), List.of(b, a)))
             assertThrows(IllegalArgumentException.class, () -> select(T, budget, groups, RENDER, Strategy.EXACT));
         var many = new ArrayList<Group>();
-        for (int i = 0; i < 13; i++) many.add(new Group("x" + i, 0, false, List.of()));
+        for (int i = 0; i < 17; i++) many.add(new Group("x" + i, 0, false, List.of()));
         assertThrows(IllegalArgumentException.class, () -> select(T, budget, many, RENDER, Strategy.EXACT));
     }
 

@@ -32,6 +32,9 @@ public final class PlanningReplay {
                 for (boolean special : List.of(false, true)) {
                     var options = new EncodeOptions(false, special);
                     int[] expected = t.encode(text, options);
+                    if (t.count(text, options) != expected.length ||
+                            t.countUtf8(bytes, 0, bytes.length, options) != expected.length)
+                        throw new AssertionError("count");
                     var spans = TokenAlignment.ofUtf8(t, bytes, 0, bytes.length, options);
                     if (!Arrays.equals(expected, spans.stream().mapToInt(TokenAlignment.Span::id).toArray()))
                         throw new AssertionError("alignment");

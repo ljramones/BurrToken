@@ -179,13 +179,21 @@ final class GeneralEncoder {
      * this path's own merging, which refuses or drops it.
      */
     int[] encode(String text, int bos, EncodeOptions options, PackedEncoder packed) {
+        var out = process(text, bos, options, packed, false);
+        return packed == null ? out.toArray() : packed.result();
+    }
+
+    int count(String text, int bos, EncodeOptions options, PackedEncoder packed) {
+        var out = process(text, bos, options, packed, true);
+        return packed == null ? out.size : packed.count();
+    }
+
+    private IntList process(String text, int bos, EncodeOptions options, PackedEncoder packed, boolean countOnly) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (Character.isHighSurrogate(c) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) i++;
             else if (Character.isSurrogate(c)) throw new InvalidArgument(MALFORMED_INPUT, UTF16_INDEX, i, "Unpaired UTF-16 surrogate");
         }
-        var out = new IntList(text.length() / 3 + 16);
-        if (options.addBos()) out.add(bos);
         // Fragments as [start, end, token]: a token of -1 is ordinary text.
         var fragments = new ArrayList<int[]>();
         if (!text.isEmpty()) fragments.add(new int[] {0, text.length(), -1});
@@ -218,13 +226,15 @@ final class GeneralEncoder {
                     for (int i = 0; i < ids.size; i++) packed.append(ids.items[i]);
                 }
             }
-            return packed.result();
+            return null;
         }
+        var out = countOnly ? new IntList() : new IntList(text.length() / 3 + 16);
+        if (options.addBos()) out.add(bos);
         for (int[] f : fragments) {
             if (f[2] >= 0) out.add(f[2]);
             else ordinary(text, f[0], f[1], options.skipMissingBytes(), out);
         }
-        return out.toArray();
+        return out;
     }
 
     /** Whether the UTF-8 form of this text, already checked for surrogates, has a byte with no token. */
@@ -380,8 +390,10 @@ final class GeneralEncoder {
     private static final class IntList {
         int[] items;
         int size;
+        IntList() {} // No backing array for counting.
         IntList(int capacity) { items = new int[Math.max(capacity, 16)]; }
         void add(int value) {
+            if (items == null) { size++; return; }
             if (size == items.length) items = Arrays.copyOf(items, size * 2);
             items[size++] = value;
         }
