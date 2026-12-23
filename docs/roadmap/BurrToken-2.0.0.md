@@ -2,6 +2,34 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Compare the same evidence across models
+
+Pass one raw prompt, such as `result.text()` from context assembly, to `ModelComparison`. This compares exactly the evidence already in that string. Check the original plan for omissions before claiming full evidence coverage. The caller supplies each deployment's context capacity, generation reserve and BOS policy. Include any other framing costs in the reserve or account for model-specific templates separately.
+
+With prepared local tokenizers `llama` and `qwen` and a String `prompt`, this example allocates 50 input tokens.
+
+```java
+var catalog = ModelCatalog.referenceModels();
+var budget = new Prompt.Budget(82, 32);
+var targets = List.of(
+        new ModelComparison.Target(new ModelCatalog.Model("Llama-3.2-1B-Instruct", "Q4_K_M"),
+                llama, budget, false),
+        new ModelComparison.Target(new ModelCatalog.Model("Qwen3-0.6B", "Q8_0"),
+                qwen, budget, false));
+var report = ModelComparison.compare(catalog, prompt, targets);
+for (var row : report.rows()) {
+    System.out.println(row.model().name() + " " + row.status() + " " + row.remaining());
+}
+```
+
+Use `ModelComparison.compareUtf8(catalog, bytes, offset, length, targets)` for a UTF-8 slice. Both paths disable special parsing and missing-byte skipping. The report retains counts and metadata only. Rows preserve input order and identify the supplied tokenizer definition. An alias resolves to its canonical model revision. Duplicate revisions are rejected. Matching definitions with the same BOS policy share a successful count within a comparison.
+
+- `FITS` includes an exact fit. `OVER_BUDGET` retains the complete count and a negative remainder. No text is truncated.
+- `UNPINNED`, `PIN_MISMATCH`, `MISSING_BOS` and `UNREPRESENTABLE_INPUT` have empty counts and remainders. Provide a trusted catalog for additional vocabulary pins. Malformed input fails the comparison.
+- `report.fewestTokensThatFit()` returns every tied minimum among fits or an empty list. Token counts alone cannot establish model quality or inference cost.
+
+The invented multilingual prompt in `PlanningReplay` used 50 tokens for Llama 3.2, 57 for Qwen3 and 48 for gpt-oss, with BOS disabled. All three fit the replay's 64-token input allowance. With the example's 50-token allowance, Llama fits exactly and Qwen needs seven more tokens.
+
 ## Cited context assembly
 
 Use `ContextAssembler` when the caller has already retrieved and authorized evidence. This example reserves 64 of 256 tokens for generation. The instructions, question and F1 are mandatory. Assembly fails if these exceed the remaining 192 tokens.

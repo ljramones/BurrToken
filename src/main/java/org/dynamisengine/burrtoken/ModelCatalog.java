@@ -94,6 +94,11 @@ public final class ModelCatalog {
         entries = Map.copyOf(index);
     }
 
+    /** Look up an exact model revision or its registered alias without loading a vocabulary. */
+    public Optional<Binding> binding(Model model) {
+        return Optional.ofNullable(entries.get(model));
+    }
+
     boolean containsDefinition(String id) {
         return entries.values().stream().anyMatch(binding -> binding.definitionId().equals(id));
     }
@@ -105,7 +110,7 @@ public final class ModelCatalog {
     /** Construct the definition lazily so unsupported tokenizer rules have a distinct outcome.
      * A loader returning null means metadata is unavailable. Malformed definitions propagate. */
     public Resolution resolve(Model model, java.util.function.Supplier<TokenizerDefinition> loader) {
-        var binding = Optional.ofNullable(entries.get(model));
+        var binding = binding(model);
         try {
             var definition = loader.get();
             if (definition == null) return new Resolution(Status.MISSING_METADATA, binding, Optional.empty());

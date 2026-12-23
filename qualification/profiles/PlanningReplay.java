@@ -7,6 +7,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Development replay on trusted local GGUF vocabularies, without model inference. */
 public final class PlanningReplay {
     public static void main(String[] args) throws Exception {
+        var targets = new ArrayList<ModelComparison.Target>();
         for (String file : args) {
             var kv = ProfileCheck.gguf(Path.of(file));
             var flags = new TreeMap<String, Boolean>();
@@ -26,6 +27,7 @@ public final class PlanningReplay {
             };
             var manual = ModelCatalog.referenceModels().resolve(model, () -> def).requireMatch();
             var t = GgufTokenizer.load(Path.of(file), manual.definitionId());
+            targets.add(new ModelComparison.Target(model, t, new Prompt.Budget(96, 32), false));
             int cases = 0;
             for (String text : List.of("", " the", "🌊é東京", "A\r\nB", "<|endoftext|>", "<|eot_id|>",
                     "<|channel|>", "<|im_start|>", "1234567890", "abc".repeat(1500))) {
@@ -179,6 +181,21 @@ public final class PlanningReplay {
             if (reused == 0 || reused >= total) throw new AssertionError("invalid prefix accounting");
             System.out.println(pre + " " + t.definitionId() + " cases=" + cases + " chunkCases=" + chunkCases + " updates=" + updates
                     + " retainedPrefixBytes=" + reused + " fullBytes=" + total);
+        }
+        String prompt = "Use the cited evidence.\n\n[F1] The ferry left at 12:45. 東京 → 横浜 🌊\n\n"
+                + "[F2] At 13:10 the keeper wrote, “No return crossing today.”\n\nWhen did the ferry leave?";
+        var catalog = ModelCatalog.referenceModels();
+        var report = ModelComparison.compare(catalog, prompt, targets);
+        var bytes = prompt.getBytes(UTF_8);
+        if (!report.equals(ModelComparison.compareUtf8(catalog, bytes, 0, bytes.length, targets)))
+            throw new AssertionError("comparison UTF-8");
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            var row = report.rows().get(i);
+            int expected = target.tokenizer().encode(prompt, new EncodeOptions(false, false)).length;
+            if (row.tokens().orElseThrow() != expected || row.remaining().orElseThrow() != 64 - expected)
+                throw new AssertionError("comparison count");
+            System.out.println(row.model().name() + " comparisonTokens=" + expected + " " + row.status());
         }
     }
 }

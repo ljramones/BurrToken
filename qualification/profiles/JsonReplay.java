@@ -92,6 +92,15 @@ public final class JsonReplay {
         if (!result.text().equals("Use evidence.\n\n[a][b] " + source.text() + "\n\nWhere?")
                 || result.citations().size() != 2 || result.plan().report().remaining() < 0)
             throw new AssertionError("context");
+        var model = new ModelCatalog.Model("fixture", "local");
+        var catalog = new ModelCatalog(java.util.List.of(new ModelCatalog.Binding(model, t.definitionId(),
+                "replay", java.util.List.of())));
+        var targets = java.util.List.of(new ModelComparison.Target(model, t, budget, false));
+        var report = ModelComparison.compare(catalog, result.text(), targets);
+        byte[] raw = result.text().getBytes(UTF_8);
+        if (!report.equals(ModelComparison.compareUtf8(catalog, raw, 0, raw.length, targets))
+                || report.rows().getFirst().tokens().orElseThrow() != result.plan().report().total())
+            throw new AssertionError("model comparison");
         System.out.println(t.definitionId() + " inputs=" + n + " chunkCases=" + checked);
     }
 }
