@@ -34,7 +34,8 @@ public final class GgufTokenizer {
         String id = definition.schema() + ":" + definition.identity();
         if (!ModelCatalog.experimentalRankedModels().containsDefinition(id)
                 && !ModelCatalog.experimentalSentencePieceModels().containsDefinition(id)
-                && !ModelCatalog.experimentalEmbeddingModels().containsDefinition(id))
+                && !ModelCatalog.experimentalEmbeddingModels().containsDefinition(id)
+                && !ModelCatalog.experimentalSurveyModels().containsDefinition(id))
             throw new IOException("Experimental GGUF requires a trusted definition ID");
         return Tokenizer.prepare(definition);
     }
@@ -85,14 +86,21 @@ public final class GgufTokenizer {
         check(bos >= 0 && eos >= 0);
         check(!Boolean.FALSE.equals(fields.get("add_bos_token")) && !Boolean.TRUE.equals(fields.get("add_eos_token")));
         check(merges == null || model.equals("gpt2") || model.equals("gemma4"));
-        boolean cleanup = bert || (model.equals("gpt2") && "llama-bpe".equals(pre));
+        boolean survey = model.equals("gpt2") && pre != null && switch (pre) {
+            case "deepseek-llm", "deepseek-coder", "qwen35", "mpt", "refact", "falcon", "starcoder" -> true;
+            // Earlier Llama vocabulary lacks controls required by the Llama 3.1 packed profile.
+            case "llama-bpe" -> bos == 128000 && eos == 128001;
+            default -> false;
+        };
+        boolean cleanup = bert || model.equals("gpt2") && pre != null &&
+                List.of("llama-bpe", "mpt", "refact", "falcon", "starcoder").contains(pre);
         check(Objects.equals(fields.getOrDefault("clean_spaces", cleanup), cleanup));
         var names = Arrays.asList(pieces);
         int unknown = id(fields, "unknown_token_id");
         return switch (model) {
             case "gpt2" -> {
-                check(merges != null && ("tekken".equals(pre) || "llama-bpe".equals(pre)));
-                check(bos == 1 && eos == 2);
+                check(merges != null && (survey || (bos == 1 && eos == 2 &&
+                        ("tekken".equals(pre) || "llama-bpe".equals(pre)))));
                 yield TokenizerDefinition.experimentalBpe(pre, Map.of("clean_spaces", cleanup),
                         pieces, types, merges, bos, eos);
             }

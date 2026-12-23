@@ -85,6 +85,41 @@ class GgufTokenizerTest {
         }
     }
 
+    @Test void surveyDefinitionsRequireOptInAndExactPins() throws IOException {
+        var base = ProfileTest.definition("gpt-2", Map.of(), false);
+        for (String pre : List.of("deepseek-llm", "deepseek-coder", "qwen35", "mpt", "refact", "falcon",
+                "starcoder", "command-r")) {
+            header(3);
+            vocabulary("gpt2", base.vocabulary(), base.tokenTypes(), base.bos(), base.eos());
+            strings("merges", base.merges());
+            field("pre", 8);
+            text(pre);
+            var path = file();
+            assertThrows(InvalidArgument.class, () -> Tokenizer.load(path));
+            assertThrows(IOException.class, () -> Tokenizer.loadExperimental(path));
+            boolean clean = List.of("mpt", "refact", "falcon", "starcoder").contains(pre);
+            var expected = Tokenizer.prepare(TokenizerDefinition.experimentalBpe(pre, Map.of("clean_spaces", clean),
+                    base.vocabulary(), base.tokenTypes(), base.merges(), base.bos(), base.eos()));
+            if (pre.equals("command-r")) {
+                assertThrows(IOException.class, () -> Tokenizer.loadExperimental(path, expected.definitionId()));
+                continue;
+            }
+            var actual = Tokenizer.loadExperimental(path, expected.definitionId());
+            assertEquals(Tokenizer.EncoderPath.REFERENCE, actual.encoderPath());
+            assertEquals(Tokenizer.Utf8Path.DECODE_TO_STRING, actual.utf8Path(new EncodeOptions(false, true)));
+            assertThrows(InvalidArgument.class, () -> Tokenizer.loadExperimental(path, "wrong"));
+            field("clean_spaces", 7).put((byte) (clean ? 0 : 1));
+            assertThrows(IOException.class, () -> Tokenizer.loadExperimental(file(), expected.definitionId()));
+        }
+    }
+
+    @Test void packedMergesDoNotImplyDirectByteInput() {
+        var tokenizer = Tokenizer.prepare(ProfileTest.definition("gpt-2", Map.of(), false));
+        assertNotEquals(Tokenizer.EncoderPath.REFERENCE, tokenizer.encoderPath());
+        for (boolean parse : List.of(false, true))
+            assertEquals(Tokenizer.Utf8Path.DECODE_TO_STRING, tokenizer.utf8Path(new EncodeOptions(false, parse)));
+    }
+
     @Test void stopsAfterMetadataAndClosesFile() throws IOException {
         String pin = Tokenizer.prepare(bpe(3, "gpt-2")).definitionId();
         Path path = file();

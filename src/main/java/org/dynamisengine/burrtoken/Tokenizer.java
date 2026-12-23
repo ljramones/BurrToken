@@ -30,6 +30,7 @@ import static org.dynamisengine.burrtoken.TokenizerFailure.Unit.*;
 public final class Tokenizer {
     /** The code that encodes ordinary text. All three return the same IDs. */
     public enum EncoderPath { VECTOR, SCALAR, REFERENCE }
+    public enum Utf8Path { DIRECT, DECODE_TO_STRING }
 
     private static final int NORMAL = 1, CONTROL = 3;
     private static final char[] BYTE_CHARS = byteAlphabet();
@@ -217,6 +218,13 @@ public final class Tokenizer {
         return vocabulary == null ? EncoderPath.REFERENCE : vector ? EncoderPath.VECTOR : EncoderPath.SCALAR;
     }
 
+    /** Input handling for encodeUtf8 and countUtf8. Independent of the subsequent merge path. */
+    public Utf8Path utf8Path(EncodeOptions options) {
+        Objects.requireNonNull(options);
+        return general == null && vocabulary != null && (!options.parseSpecial() || controlsByPrefix != null)
+                ? Utf8Path.DIRECT : Utf8Path.DECODE_TO_STRING;
+    }
+
     /** Split individual source documents into independently budgeted, overlapping ranges. */
     public TokenChunker chunker(int maxTokens, int overlapTokens, TokenChunker.Boundary boundary,
                                 EncodeOptions options) {
@@ -352,7 +360,7 @@ public final class Tokenizer {
         if (input == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
         Objects.checkFromIndexSize(offset, length, input.length);
         // Families on the general path, and any without the packed encoder, decode and take the String path.
-        if (general != null || encoder == null || (options.parseSpecial() && controlsByPrefix == null)) {
+        if (encoder == null || utf8Path(options) == Utf8Path.DECODE_TO_STRING) {
             return strictText(input, offset, length);
         }
         encoder.begin();

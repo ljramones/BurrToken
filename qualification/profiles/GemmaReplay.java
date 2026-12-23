@@ -74,6 +74,10 @@ public final class GemmaReplay {
     }
 
     static void verify(Path dir, Tokenizer tokenizer, long expectedRows) throws Exception {
+        verify(dir, tokenizer, expectedRows, false);
+    }
+
+    static void verify(Path dir, Tokenizer tokenizer, long expectedRows, boolean skipMissing) throws Exception {
         int vocabulary = tokenizer.vocabularySize();
         try (var rows = Files.newBufferedReader(dir.resolve("pieces"))) {
             for (int id = 0; id < vocabulary; id++) {
@@ -95,7 +99,7 @@ public final class GemmaReplay {
         if (input.size() != expectedRows) throw new AssertionError("Missing cases");
         int mismatches = 0, decodeErrors = 0;
         for (int parse = 0; parse <= 1; parse++) {
-            var options = new EncodeOptions(false, parse == 1);
+            var options = new EncodeOptions(false, parse == 1, skipMissing);
             var ids = Files.readAllLines(dir.resolve("ids" + parse));
             var plain = Files.readAllLines(dir.resolve("dec" + parse + "0"));
             var rendered = Files.readAllLines(dir.resolve("dec" + parse + "1"));

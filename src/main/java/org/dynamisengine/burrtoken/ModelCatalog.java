@@ -50,6 +50,35 @@ public final class ModelCatalog {
                         oracle, List.of())));
     }
 
+    /** Exact vocabulary fixtures from llama.cpp b12977. These names do not identify model weights. */
+    public static ModelCatalog experimentalSurveyModels() {
+        return new ModelCatalog(List.of(
+                new Binding(new Model("ggml-vocab-deepseek-llm", "b12977"),
+                        "burr.bpe.v1:01aefb2316145fdf3bef9e49b885409f7566d4442530c1a477d972c53ff9f513",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-deepseek-coder", "b12977"),
+                        "burr.bpe.v1:8176cdc8ef8c5919b6c953ae28f2df1fcc35bacee002e556f362ae8bdb985789",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-qwen35", "b12977"),
+                        "burr.bpe.v1:9361c2711b6c171190922e8c51c679318797f88982b87542eb4a1f7e50257830",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-mpt", "b12977"),
+                        "burr.bpe.v1:feb56c2719a0e8f4cfa52ce0cb939688305cee45cc511244a7114d791da240ea",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-refact", "b12977"),
+                        "burr.bpe.v1:6002e32c845f77288258937bd9bae6a8b57f821bcfd885ab0987486bee474d06",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-falcon", "b12977"),
+                        "burr.bpe.v1:0b873d7a5d69f595889e84828a2d5bf114a518d8b66a6dd02fdac7d964ba5272",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-starcoder", "b12977"),
+                        "burr.bpe.v1:37728a35f56b4e3db5efcf6bba086960de6128a8d6c6ae24c8a39c91ff2964db",
+                        "llama.cpp 1579b0254527", List.of()),
+                new Binding(new Model("ggml-vocab-llama-bpe", "b12977"),
+                        "burr.bpe.v1:e1fcdf0cb61441785cb4b8c7cc012c816081ac6b17ca803ba0869bf693b301e9",
+                        "llama.cpp 1579b0254527", List.of())));
+    }
+
     /** Explicit opt-in to scored BPE vocabulary pins. */
     public static ModelCatalog experimentalSentencePieceModels() {
         return new ModelCatalog(List.of(

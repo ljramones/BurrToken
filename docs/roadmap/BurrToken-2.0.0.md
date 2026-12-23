@@ -2,6 +2,42 @@
 
 **23 December 2026 · local development snapshot.** Based on 1.1.0 at `6822602`, including the UTF-8 encoder.
 
+## Tokenizer coverage audit
+
+A profile describes encoding rules. A catalog pin identifies a particular tokenizer definition. Neither establishes model weights, chat rendering or performance. For a prepared tokenizer, inspect `tokenizer.encoderPath()` for ordinary merges and `tokenizer.utf8Path(options)` for input handling. The latter reports `DIRECT` or `DECODE_TO_STRING` for both counting and encoding, including reusable encoders. Both enforce strict UTF-8. A packed merge path can still decode the input first.
+
+| Vocabulary or rules | Loading and evidence | UTF-8 input |
+| --- | --- | --- |
+| Llama 3.2 1B Q4_K_M | Default, pinned, fresh scalar and vector checks. Llama 3.1 8B Q4_K_M has the same tokenizer pin and historical native evidence. | Direct on the tested packed path |
+| GPT-2, SmolLM2 | Default. GPT-2 passed fresh scalar and vector checks. SmolLM2 has historical native evidence. | Decode first, even with packed merges |
+| Qwen2 fixture, Qwen3 0.6B Q8_0, gpt-oss 20B MXFP4 | Default, fresh native checks. The latter two have reference catalog pins. | Decode first |
+| DeepSeek LLM, DeepSeek Coder, Qwen35, MPT, Refact, StarCoder | Experimental GGUF vocabulary fixtures, fresh native checks | Decode first |
+| Falcon | Experimental GGUF fixture. Native comparison requires explicit missing-byte skipping. | Decode first |
+| Earlier llama-bpe fixture | Experimental general encoder. The fixture lacks a required Llama 3.1 control. | Decode first |
+| Gemma 3 and 4, LLaVA, Mistral Nemo and Small 3.2 | Experimental GGUF catalog pins, fresh native checks | Decode first |
+| mxbai-embed-large and nomic-embed-text | Experimental GGUF WordPiece. Two files share one definition. Fresh native checks. | Decode first |
+| T5-style Unigram | Experimental, invented 23-piece fixture with independent pin only | Decode first |
+| Phi-3 and Command-R | Explicit definitions with invented tests. No real revision qualified. The Command-R GGUF includes normal pieces outside the byte alphabet and remains refused. | Decode first for accepted definitions |
+| Hugging Face JSON | See the [configuration table](#automatic-file-and-directory-loading). Twelve development fixtures passed 7,500 inputs. Vendor files and converted tables are distinct evidence. | Packed Llama may use direct input. Inspect the actual path for the supplied options. |
+
+Use `ModelCatalog.experimentalSurveyModels()` with names such as `ggml-vocab-qwen35` and revision `b12977`. The eight entries are tokenizer fixtures. The default GGUF loader remains unchanged. Unrecognized profiles, arbitrary normalizers, standalone SentencePiece model files and missing metadata have no automatic fallback. An unpinned definition can support a rule without verifying a model revision.
+
+### Native reference results
+
+| llama.cpp build | Fixture runs | ID sequences | Decodes | Token piece comparisons |
+| --- | ---: | ---: | ---: | ---: |
+| b12977, 1579b0254527 | 13 | 104,000 | 208,000 | 2,624,290 |
+| b13368, 7b923e60a | 8 | 99,080 | 198,160 | 1,758,998 |
+| Total | 21 | 203,080 | 406,160 | 4,383,288 |
+
+All comparisons matched. Each ID sequence also passed UTF-8 and count checks. Decodes passed streaming checks. Every vocabulary entry passed end-of-generation comparison. Totals exclude 16,000 additional ID sequences repeated with the Vector API for GPT-2 and Llama 3.2. The checks disable automatic BOS, exercise special parsing and rendering both ways and use generated inputs. No timing or inference is involved.
+
+Falcon rejected 3,076 of 8,000 input and parsing combinations in strict mode, consistently across String and UTF-8. The native comparison explicitly used `skipMissingBytes=true` for Falcon only. Skipping loses information. Keep strict mode for evidence and accounting.
+
+After an offline build, point `LLAMA_SOURCE` to the built b12977 checkout and `LLAMA32`, `QWEN3` and `GPT_OSS` to the three pinned local files. Run the [13-fixture replay](../../qualification/profiles/check-coverage.sh) with `sh qualification/profiles/check-coverage.sh`. It checks the source commit and expects its matching libraries under `build/bin`. The b13368 runs use the [existing native replay](../../qualification/profiles/check-gemma.sh) with the options documented below.
+
+Release qualification still needs fresh SmolLM2 and separate Llama 3.1 file checks. Standalone Llama 2, the real Phi-3 and Command-R vocabularies, and unrestricted vendor JSON layouts remain outside the verified scope.
+
 ## Compare the same evidence across models
 
 Pass one raw prompt, such as `result.text()` from context assembly, to `ModelComparison`. This compares exactly the evidence already in that string. Check the original plan for omissions before claiming full evidence coverage. The caller supplies each deployment's context capacity, generation reserve and BOS policy. Include any other framing costs in the reserve or account for model-specific templates separately.
@@ -234,8 +270,8 @@ int count = tokenizer.countUtf8(bytes, 0, bytes.length, new EncodeOptions(false,
 ```
 
 - `load(file)` selects an established GPT-2, SmolLM, Qwen2, GPT-4o or Llama 3 byte-level profile from metadata. Use `load(file, expectedDefinitionId)` to require an independent schema-qualified pin. A successful parse alone gives no model provenance.
-- `loadExperimental(file)` accepts the cataloged definitions for Gemma 3, Gemma 4, LLaVA, Mistral Nemo, Mistral Small and the two BERT embedding models. It checks the definition against the experimental catalogs. The two embedding models share a tokenizer. Their weights remain distinct.
-- `loadExperimental(file, expectedDefinitionId)` uses the caller's trusted pin instead of the catalogs. This also supports the limited T5-format Unigram fixture below. Obtain pins independently of the file being checked. Keep using explicit definitions for Phi-3 and survey profiles.
+- `loadExperimental(file)` accepts the cataloged definitions for Gemma 3, Gemma 4, LLaVA, Mistral Nemo, Mistral Small, the two BERT embedding models and eight b12977 vocabulary fixtures. It checks the definition against the experimental catalogs. The two embedding models share a tokenizer. Their weights remain distinct.
+- `loadExperimental(file, expectedDefinitionId)` uses the caller's trusted pin instead of the catalogs. This also supports the limited T5-format Unigram fixture below. Obtain pins independently of the file being checked. Keep using explicit definitions for Phi-3 and invented Command-R tests.
 
 The [reader](../../src/main/java/org/dynamisengine/burrtoken/GgufMetadata.java) supports little-endian v2 and v3 with at most 65,536 metadata fields and a 128 MiB header and metadata budget. It skips unrelated fields, stops before tensor descriptors and closes the file. It never renders a template or runs a model. The pin covers the effective tokenizer definition only. Callers still control framing and special parsing.
 
@@ -341,7 +377,7 @@ Sessions grow the byte buffer on demand. Count-only use avoids materializing ope
 
 `TokenizerDefinition.experimentalBpe(pre, flags, vocabulary, types, merges, bos, eos)` accepts `qwen35`, `starcoder`, `mpt`, `command-r`, `refact`, `falcon`, `deepseek-coder` and `deepseek-llm`. Supply an explicit `clean_spaces` flag. This opt-in uses the general reference path. The ordinary constructor continues to reject these names. No model revisions were added to the reference catalog. Scored SentencePiece BPE has a separate experimental path above. Gemma 4 raw-text BPE is now available through its dedicated experimental factory.
 
-[SurveyTest](../../src/test/java/org/dynamisengine/burrtoken/SurveyTest.java) records a differential check against the earlier Java survey implementation with its b12977 profile table and character flags. Each rule set used an invented vocabulary containing all bytes followed by all ordered byte pairs in numeric order. Each of 400 seeded inputs per profile contributes one byte of token count followed by little-endian 32-bit IDs to the SHA-256 digest. All 3,200 inputs matched. Full model vocabulary and native oracle qualification remain separate.
+[SurveyTest](../../src/test/java/org/dynamisengine/burrtoken/SurveyTest.java) records a differential check against the earlier Java survey implementation with its b12977 profile table and character flags. Each rule set used an invented vocabulary containing all bytes followed by all ordered byte pairs in numeric order. Each of 400 seeded inputs per profile contributes one byte of token count followed by little-endian 32-bit IDs to the SHA-256 digest. All 3,200 inputs matched. The [coverage audit](#tokenizer-coverage-audit) adds native results for seven of those rule sets.
 
 ### Planner and correctness checks
 
@@ -419,7 +455,7 @@ javac -cp target/classes -d "$out" qualification/profiles/ProfileCheck.java qual
 java -cp "target/classes:$out" org.dynamisengine.burrtoken.PlanningReplay "$LLAMA32" "$QWEN3" "$GPT_OSS"
 ```
 
-Fresh all-family native oracle qualification, additional tokenizer families, real consumer adoption and controlled performance measurements remain open. No speedup or universal coverage is claimed.
+The coverage audit above updates native reference results. Additional families, real consumer adoption and controlled performance measurements remain open. No speedup or universal coverage is claimed.
 
 ## Core contract
 

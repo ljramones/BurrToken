@@ -1,6 +1,6 @@
 # BurrToken
 
-**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover local tokenizer loading, cross-model token comparison, incremental cited context assembly, token-aware chunking, bounded document streaming, ordered batches, model binding, prompt accounting, incremental edits, source alignment, token-level attribution and evidence selection. The installation examples below refer to 1.1.0.
+**Development branch · 2.0.0-SNAPSHOT.** The [API guide and qualification notes](docs/roadmap/BurrToken-2.0.0.md) cover [verified vocabulary coverage and UTF-8 paths](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit), local tokenizer loading, cross-model token comparison, incremental cited context assembly, token-aware chunking, bounded document streaming, ordered batches, model binding, prompt accounting, incremental edits, source alignment, token-level attribution and evidence selection. The installation examples below refer to 1.1.0.
 
 BurrToken is a standalone Java 25 tokenizer for training and inference. It gives NNJava and ExpressoInference a common tokenization contract. Version 0.2.0 supports Llama 3.1 and 3.2. Its scalar and Vector API paths reproduce the pinned llama.cpp token IDs on the published conformance cases.
 
@@ -133,7 +133,7 @@ The application supplies the tokenizer data (vocabulary, token types and merges 
 
 ## Supported tokenizer families
 
-BurrToken reads no model files itself. The caller passes the vocabulary, token types and merges from a GGUF file (or a
+The released 1.1.0 library reads no model files itself. The caller passes the vocabulary, token types and merges from a GGUF file (or a
 `tokenizer.json`), and BurrToken chooses its rules from the file's `tokenizer.ggml.pre` name. Every family below gives the same
 IDs and text as llama.cpp b12977, the pinned reference, on 4,424 texts in several scripts, with special tokens parsed and
 not parsed. A file naming any other family is refused by name, never tokenized by guesswork.

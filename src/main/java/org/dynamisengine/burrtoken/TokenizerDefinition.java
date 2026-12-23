@@ -17,8 +17,8 @@ import static org.dynamisengine.burrtoken.TokenizerFailure.Code.*;
  *
  * <p>The model and pre-tokenizer names are those of a GGUF file ({@code tokenizer.ggml.model} and
  * {@code tokenizer.ggml.pre}). {@code gpt2} with {@code llama-bpe} is the qualified Llama 3.1 profile. {@code gpt2} with
- * {@code gpt-2} or {@code smollm} uses the general byte-level path, which copies the pinned llama.cpp. Any other pair is
- * refused.
+ * {@code gpt-2}, {@code smollm}, {@code qwen2} or {@code gpt-4o} uses the general byte-level path.
+ * Other rules require an explicit experimental factory or a supported file loader.
  */
 public final class TokenizerDefinition {
     public static final String PROFILE = "gpt2/llama-bpe";
