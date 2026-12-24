@@ -97,9 +97,15 @@ final class Profile {
 
     final Pattern unicodeSplit;
     final java.text.Normalizer.Form normalization;
+    /** Chosen by the application through TokenizerDefinition.customBpe: its token types are used as given. */
+    final boolean custom;
+    /** Custom only: all ordinary text between controls is one piece. */
+    final boolean unsplit;
 
     private Profile(String name, boolean wholeWords, String rule, java.text.Normalizer.Form normalization) {
         this.name = name;
+        custom = false;
+        unsplit = false;
         this.wholeWords = wholeWords;
         cleanSpaces = false;
         packed = -1;
@@ -127,6 +133,8 @@ final class Profile {
 
     private Profile(String name, boolean wholeWords, boolean cleanSpaces, int packed, String... rules) {
         this.name = name;
+        custom = false;
+        unsplit = false;
         unicodeSplit = null;
         normalization = null;
         this.packed = packed;
@@ -135,6 +143,49 @@ final class Profile {
         this.rules = List.of(rules);
         compiled = new Rule[rules.length];
         for (int i = 0; i < rules.length; i++) compiled[i] = compile(rules[i]);
+    }
+
+    /**
+     * A custom profile. Its name records the splitting kind and normalization, so the definition identity separates it
+     * from every named family, and the identity's rule list records the family rules or the expression. It always uses
+     * the general encoder.
+     */
+    static Profile custom(Splitting splitting, java.text.Normalizer.Form normalization) {
+        String suffix = normalization == null ? "" : "+" + normalization.name();
+        return switch (splitting.kind) {
+            case FAMILY -> new Profile("custom:" + splitting.value + suffix, GENERAL.get(splitting.value), null, normalization);
+            case NONE -> new Profile("custom:none" + suffix, null, null, normalization);
+            case PATTERN -> new Profile("custom:pattern" + suffix, null, splitting.value, normalization);
+        };
+    }
+
+    private Profile(String name, Profile family, String pattern, java.text.Normalizer.Form normalization) {
+        this.name = name;
+        custom = true;
+        this.normalization = normalization;
+        packed = -1;
+        if (family != null) {
+            wholeWords = family.wholeWords;
+            cleanSpaces = family.cleanSpaces;
+            rules = family.rules;
+            compiled = family.compiled;
+            unicodeSplit = null;
+            unsplit = false;
+        } else if (pattern != null) {
+            wholeWords = false;
+            cleanSpaces = false;
+            rules = List.of(pattern);
+            compiled = new Rule[0];
+            unicodeSplit = Pattern.compile(pattern, Pattern.UNICODE_CHARACTER_CLASS);
+            unsplit = false;
+        } else {
+            wholeWords = false;
+            cleanSpaces = false;
+            rules = List.of();
+            compiled = new Rule[0];
+            unicodeSplit = null;
+            unsplit = true;
+        }
     }
 
     /** The stand-in character for a code point, as llama.cpp collapses it. */

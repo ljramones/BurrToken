@@ -75,6 +75,26 @@ public final class TokenizerDefinition {
         return new TokenizerDefinition("gpt2", preTokenizer, flags, vocabulary, tokenTypes, merges, bos, eos, true);
     }
 
+    /**
+     * Byte-level BPE whose splitting and Unicode normalization the application chooses: a general family's rules, no
+     * splitting, or its own expression ({@link Splitting}), optionally after NFC, NFD, NFKC or NFKD normalization of the
+     * ordinary text between controls. Normalization requires a token for every byte that can occur in UTF-8.
+     *
+     * <p>Token types are used exactly as given: no token is promoted to a control by its spelling, as GGUF-style
+     * families do. Decoding tidies spaces only when a family that does so is chosen. Such a definition is not
+     * qualified against llama.cpp. Its identity records the splitting, the normalization and the definition data, so it
+     * never equals the identity of a named family's definition. It always uses the general encoder.
+     *
+     * @param normalization null for none
+     * @since 2.1.0
+     */
+    public static TokenizerDefinition customBpe(Splitting splitting, java.text.Normalizer.Form normalization,
+            String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos) {
+        if (splitting == null) throw new InvalidArgument(INVALID_DEFINITION, "Missing splitting");
+        Profile profile = Profile.custom(splitting, normalization);
+        return new TokenizerDefinition("gpt2", profile.name, Map.of(), vocabulary, tokenTypes, merges, bos, eos, false, profile);
+    }
+
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental) {
         this(model, preTokenizer, flags, vocabulary, tokenTypes, merges, bos, eos, experimental, null);

@@ -298,6 +298,126 @@ public final class Tokenizer {
                 text, options);
     }
 
+    /**
+     * Encode, recognizing only the listed control spellings: any other control spelling stays ordinary text. Requires
+     * {@code options.parseSpecial()}. Every listed spelling must be a control of this tokenizer; an empty set parses
+     * none. User-defined tokens are recognized as usual. Recognized spellings are matched longest first, then by lower
+     * ID, as with full control parsing, and text never merges across them. Listing every control gives exactly
+     * {@link #encode(String, EncodeOptions)}. Available for byte-level BPE tokenizers; others refuse with
+     * {@link TokenizerFailure.Code#INCOMPATIBLE_OPTIONS}.
+     *
+     * @since 2.1.0
+     */
+    public int[] encode(String text, EncodeOptions options, java.util.Set<String> special) {
+        return encodeSpecial(text, options, special);
+    }
+
+    /** Same result as encode(text, options, special).length. @since 2.1.0 */
+    public int count(String text, EncodeOptions options, java.util.Set<String> special) {
+        return encodeSpecial(text, options, special).length;
+    }
+
+    /** encode(text, options, special) for strict UTF-8, reporting failures in UTF8_INDEX. @since 2.1.0 */
+    public int[] encodeUtf8(byte[] input, int offset, int length, EncodeOptions options, java.util.Set<String> special) {
+        return encodeSpecialUtf8(input, offset, length, options, special);
+    }
+
+    /** Same result as encodeUtf8(input, offset, length, options, special).length. @since 2.1.0 */
+    public int countUtf8(byte[] input, int offset, int length, EncodeOptions options, java.util.Set<String> special) {
+        return encodeSpecialUtf8(input, offset, length, options, special).length;
+    }
+
+    private int[] encodeSpecialUtf8(byte[] input, int offset, int length, EncodeOptions options, java.util.Set<String> special) {
+        if (input == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        Objects.checkFromIndexSize(offset, length, input.length);
+        String text = strictText(input, offset, length);
+        try {
+            return encodeSpecial(text, options, special);
+        } catch (InvalidArgument failure) {
+            throw bytePosition(text, failure);
+        }
+    }
+
+    // Literals recognized under full control parsing, by spelling: controls, unknown tokens and user-defined tokens.
+    private volatile Map<String, Integer> literals;
+
+    private Map<String, Integer> literals() {
+        var known = literals;
+        if (known == null) {
+            known = new HashMap<>();
+            for (int id = 0; id < tokens.length; id++) if (activeLiteral(id, true) != null) known.put(tokens[id], id);
+            literals = known;
+        }
+        return known;
+    }
+
+    private int[] encodeSpecial(String text, EncodeOptions options, java.util.Set<String> special) {
+        if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
+        if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        if (special == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing control spellings");
+        if (spm != null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Control subsets need a byte-level BPE tokenizer");
+        if (!options.parseSpecial()) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Control subsets need parseSpecial");
+        var known = literals();
+        var chosen = new ArrayList<Integer>();
+        int controls = 0;
+        for (var entry : known.entrySet()) {
+            boolean always = types[entry.getValue()] == 4;
+            if (!always) controls++;
+            if (always || special.contains(entry.getKey())) chosen.add(entry.getValue());
+        }
+        int listed = 0;
+        for (String spelling : special) {
+            Integer id = spelling == null ? null : known.get(spelling);
+            if (id == null || types[id] == 4) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Not a control of this tokenizer");
+            listed++;
+        }
+        if (listed == controls) {
+            return encode(text, options);
+        }
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) i++;
+            else if (Character.isSurrogate(c)) throw new InvalidArgument(MALFORMED_INPUT, UTF16_INDEX, i, "Unpaired UTF-16 surrogate");
+        }
+        if (options.addBos() && bos < 0) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing BOS");
+        // The same priority full control parsing uses: longest UTF-8 spelling first, then lower ID. A later spelling
+        // cannot consume an earlier match.
+        chosen.sort((x, y) -> {
+            int length = Integer.compare(tokens[y].getBytes(StandardCharsets.UTF_8).length, tokens[x].getBytes(StandardCharsets.UTF_8).length);
+            return length != 0 ? length : Integer.compare(x, y);
+        });
+        var fragments = new ArrayList<int[]>();
+        if (!text.isEmpty()) fragments.add(new int[] {0, text.length(), -1});
+        for (int id : chosen) {
+            String name = tokens[id];
+            var next = new ArrayList<int[]>(fragments.size() + 4);
+            for (int[] f : fragments) {
+                if (f[2] >= 0) { next.add(f); continue; }
+                int from = f[0], at;
+                while ((at = text.indexOf(name, from, f[1])) >= 0) {
+                    if (at > from) next.add(new int[] {from, at, -1});
+                    next.add(new int[] {at, at + name.length(), id});
+                    from = at + name.length();
+                }
+                if (from < f[1]) next.add(new int[] {from, f[1], -1});
+            }
+            fragments = next;
+        }
+        var out = java.util.stream.IntStream.builder();
+        if (options.addBos()) out.add(bos);
+        var plain = new EncodeOptions(false, false, options.skipMissingBytes());
+        for (int[] f : fragments) {
+            if (f[2] >= 0) { out.add(f[2]); continue; }
+            try {
+                for (int id : encode(text.substring(f[0], f[1]), plain)) out.add(id);
+            } catch (InvalidArgument failure) {
+                if (failure.unit() != UTF16_INDEX) throw failure;
+                throw new InvalidArgument(failure.code(), UTF16_INDEX, failure.position() + f[0], failure.getMessage());
+            }
+        }
+        return out.build().toArray();
+    }
+
     /** Room for one short piece per 64 characters, from 16 to 8,192. Only pieces that are not one token need it. */
     private static int recentBits(int length) {
         return Math.clamp(32 - Integer.numberOfLeadingZeros(length >>> 6), 4, 13);

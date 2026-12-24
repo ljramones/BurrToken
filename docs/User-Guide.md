@@ -1,18 +1,18 @@
-# BurrToken 2.0.0 user guide
+# BurrToken 2.1.0 user guide
 
 Use BurrToken to count a request before sending it, prepare training documents or fit cited evidence inside a model's context window. All examples run locally with JDK 25. The library reads tokenizer data and never calls a model. Your application controls access, retrieval, chat formatting and generation.
 
 ## First run
 
-Download the runtime JAR and checksums from [v2.0.0](https://github.com/ljramones/BurrToken/releases/tag/v2.0.0) or follow the [Maven installation](../README.md#install). From the repository root with the downloaded JAR in that directory, set `MODEL` to a trusted, supported GGUF file or tokenizer.json. A directory works when it contains exactly one candidate.
+Download the runtime JAR and checksums from [v2.1.0](https://github.com/ljramones/BurrToken/releases/tag/v2.1.0) or follow the [Maven installation](../README.md#install). From the repository root with the downloaded JAR in that directory, set `MODEL` to a trusted, supported GGUF file or tokenizer.json. A directory works when it contains exactly one candidate.
 
 ```sh
 MODEL=/path/to/model.gguf
-grep '  burrtoken-2.0.0.jar$' SHA256SUMS | shasum -a 256 -c - &&
-  java -cp burrtoken-2.0.0.jar examples/QuickStart.java "$MODEL"
+grep '  burrtoken-2.1.0.jar$' SHA256SUMS | shasum -a 256 -c - &&
+  java -cp burrtoken-2.1.0.jar examples/QuickStart.java "$MODEL"
 ```
 
-For a source build use `./mvnw clean verify` and `java -cp target/burrtoken-2.0.0.jar examples/QuickStart.java "$MODEL"`. The [complete program](../examples/QuickStart.java) prints a definition ID, the byte path, counts before and after editing, a citation count and a selection summary. On the tested Qwen3 0.6B Q8_0 vocabulary the first sentence uses six tokens and the edited text uses eleven. Counts vary with the tokenizer and options.
+For a source build use `./mvnw clean verify` and `java -cp target/burrtoken-2.1.0.jar examples/QuickStart.java "$MODEL"`. The [complete program](../examples/QuickStart.java) prints a definition ID, the byte path, counts before and after editing, a citation count and a selection summary. On the tested Qwen3 0.6B Q8_0 vocabulary the first sentence uses six tokens and the edited text uses eleven. Counts vary with the tokenizer and options.
 
 Pass an independently trusted definition ID as the second argument to require a match. A pin identifies tokenizer rules and tables. Verify model weights and templates separately. Never accept an unexpected pin simply because a new file loads.
 
@@ -75,10 +75,29 @@ The renderer receives selected IDs in input order. Return a complete determinist
 - For passages use `t.chunker(256, 32, TokenChunker.Boundary.SENTENCE, literal).split(text)`. Each chunk fits independently. Overlap is a ceiling. Extract text with `text.substring(chunk.utf16Start(), chunk.utf16End())`. Recount the final assembled prompt including any headings.
 - `t.batch(2).count(List.of(text, decoded), literal)` keeps independent document counts in input order. For larger collections use [DocumentStream](roadmap/BurrToken-2.0.0.md#streaming-a-document-collection) with explicit window and byte limits. The sink can stop after a window. Preserve the first index to resume and avoid replaying accepted documents.
 
+## Custom definitions and control subsets
+
+Version 2.1.0 lets an application define byte-level BPE itself. Supply the vocabulary in GPT-2 byte-level spelling, token types (1 normal, 3 control, 4 user-defined, 5 unused for an absent byte), merges in rank order and BOS/EOS (or -1), then choose how ordinary text is split:
+
+```java
+var definition = TokenizerDefinition.customBpe(
+        Splitting.none(),                  // or Splitting.family("gpt-2"), Splitting.pattern("\\p{L}+|\\p{N}|\\s+")
+        java.text.Normalizer.Form.NFC,     // or null for none
+        vocabulary, types, merges, bos, eos);
+Tokenizer t = Tokenizer.prepare(definition);
+int[] ids = t.encode(text, new EncodeOptions(false, true), Set.of("<|im_start|>", "<|im_end|>"));
+```
+
+- `Splitting.none()` merges all ordinary text between controls as one piece. `Splitting.family(name)` applies the rules of `gpt-2`, `smollm`, `qwen2` or `gpt-4o` exactly as a named definition does. `Splitting.pattern(regex)` takes a Java expression from your code, never from a file. Each match is a piece and so is the text between matches. Empty matches and matches that would divide a surrogate pair are ignored.
+- Normalization applies to the ordinary text between recognized controls and needs a token for every byte. Control spellings are matched as written.
+- Token types are used as given: no spelling is promoted to a control, as GGUF families do. The definition ID records the splitting, normalization and data, so it never equals a named family's ID. Custom definitions use the general encoder (`EncoderPath.REFERENCE`) and are not qualified against llama.cpp.
+- The control-subset overloads of `encode`, `count`, `encodeUtf8` and `countUtf8` recognize only the listed control spellings, longest first, with `parseSpecial` on. Other control spellings stay ordinary text. Listing every control gives the usual result; an unknown spelling is refused. They work with byte-level BPE tokenizers, including loaded files, and refuse SentencePiece, WordPiece and Unigram definitions. Sessions, batches, chunking and streams keep all-or-none parsing.
+
 ## Upgrade and troubleshoot
 
 | Symptom | Action |
 | --- | --- |
+| Coming from 2.0.0 | Nothing changes. The 2.1.0 additions are new API only. |
 | Coming from 1.0.0 | Keep the Java package. Recompile and handle `TokenizerFailure.Unit.UTF8_INDEX` in exhaustive switches. Earlier Burr clients should follow the [migration notes](../README.md#install). |
 | Ambiguous directory or unsupported file | Supply the exact file and check the [coverage matrix](roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit). Standalone SentencePiece model files and arbitrary normalization pipelines are outside scope. |
 | Experimental vocabulary | Use `Tokenizer.loadExperimental(path, trustedId)` only after confirming the documented layout. Gemma, Mistral, WordPiece and Unigram coverage varies by revision. |

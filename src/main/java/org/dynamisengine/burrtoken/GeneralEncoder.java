@@ -81,7 +81,8 @@ final class GeneralEncoder {
             }
         }
         if (eos >= 0) endOfGeneration.add(eos);
-        if (profile.unicodeSplit == null && profile != Profile.JSON_GPT2) applyGgufNames();
+        // A custom definition's types are the application's own; only GGUF-style families promote tokens by name.
+        if (profile.unicodeSplit == null && profile != Profile.JSON_GPT2 && !profile.custom) applyGgufNames();
         for (int b = 0; b < 256; b++) {
             Integer id = ids.get(String.valueOf(BYTE_CHARS[b]));
             byteIds[b] = id != null && types[id] == NORMAL ? id : -1;
@@ -383,11 +384,20 @@ final class GeneralEncoder {
     /** Split as llama.cpp's unicode_regex_split, then merge each word. */
     private void ordinary(String text, int first, int last, boolean skipMissing, IntList out) {
         String part = text.substring(first, last);
+        if (profile.unsplit) {
+            if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
+            unicodeWord(part, 0, part.length(), first, skipMissing, out);
+            return;
+        }
         if (profile.unicodeSplit != null) {
             if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
             Matcher matcher = profile.unicodeSplit.matcher(part);
             int start = 0;
             while (matcher.find()) {
+                // A custom expression's empty matches, and any match that would divide a surrogate pair, are ignored, so
+                // every piece holds whole characters. The Hugging Face profiles never produce either.
+                if (profile.custom && (matcher.end() == matcher.start() || insidePair(part, matcher.start())
+                        || insidePair(part, matcher.end()))) continue;
                 if (matcher.start() > start) unicodeWord(part, start, matcher.start(), first, skipMissing, out);
                 unicodeWord(part, matcher.start(), matcher.end(), first, skipMissing, out);
                 start = matcher.end();
@@ -395,6 +405,9 @@ final class GeneralEncoder {
             if (start < part.length()) unicodeWord(part, start, part.length(), first, skipMissing, out);
             return;
         }
+        // Only a custom family profile has both llama.cpp rules and normalization. Normalization needs every byte, so no
+        // position below is ever reported against the normalized text.
+        if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
         int[] cps = part.codePoints().toArray();
         int[] charAt = new int[cps.length + 1];
         char[] standIn = new char[cps.length];
@@ -441,6 +454,11 @@ final class GeneralEncoder {
         for (int o = 0, start = 0; o < count; start += offsets[o++]) {
             if (offsets[o] > 0) word(cps, start, start + offsets[o], charAt, skipMissing, out);
         }
+    }
+
+    private static boolean insidePair(String text, int index) {
+        return index > 0 && index < text.length() && Character.isHighSurrogate(text.charAt(index - 1))
+                && Character.isLowSurrogate(text.charAt(index));
     }
 
     private void unicodeWord(String part, int start, int end, int offset, boolean skipMissing, IntList out) {

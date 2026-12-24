@@ -1,5 +1,7 @@
 # BurrToken implementation status
 
+**23 December 2026 · 2.1.0.** Custom byte-level BPE definitions (no splitting, an application expression or a family's rules, optional NFC/NFD/NFKC/NFKD) and control-subset encoding, the capabilities NNJava's own encoder offered. Additive API; existing identities and IDs are unchanged. See the [user guide](../User-Guide.md#custom-definitions-and-control-subsets) and the [qualification record](../../qualification/releases/2.1.0/README.md).
+
 **23 December 2026 · [2.0.0 user guide](../User-Guide.md).** Version 2.0.0 follows the public 1.0.0 release and the locally staged 1.1.0 build. The supported alignment contract refuses non-reversible mappings. The performance comparison is a separate follow-up under the [paired evaluation plan](../../bench/evaluation/2.0.0.md). Earlier readiness notes describe their dated snapshots.
 
 **23 December 2026.** [2.0.0 release readiness review](../roadmap/BurrToken-2.0.0.md#release-readiness-review) at `aaf7d3a`. The 1.1.0 consumer replay passed on both runtime paths. Outstanding work includes a fresh Llama 3.1 file check, final artifact qualification and controlled performance evidence. Timing remains deferred and unscheduled.
