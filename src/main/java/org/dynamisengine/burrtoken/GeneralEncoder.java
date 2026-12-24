@@ -389,6 +389,15 @@ final class GeneralEncoder {
             unicodeWord(part, 0, part.length(), first, skipMissing, out);
             return;
         }
+        if (profile.splitter != null) {
+            if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
+            if (part.isEmpty()) return;
+            int[] ends = pieceEnds(part);
+            for (int i = 0, start = 0; i < ends.length; start = ends[i++]) {
+                unicodeWord(part, start, ends[i], first, skipMissing, out);
+            }
+            return;
+        }
         if (profile.unicodeSplit != null) {
             if (profile.normalization != null) part = java.text.Normalizer.normalize(part, profile.normalization);
             Matcher matcher = profile.unicodeSplit.matcher(part);
@@ -454,6 +463,29 @@ final class GeneralEncoder {
         for (int o = 0, start = 0; o < count; start += offsets[o++]) {
             if (offsets[o] > 0) word(cps, start, start + offsets[o], charAt, skipMissing, out);
         }
+    }
+
+    /**
+     * Calls the application's splitting function and checks its pieces before any is encoded: nonempty, whole
+     * characters, and together the text in order.
+     */
+    private int[] pieceEnds(String part) {
+        List<String> result = profile.splitter.apply(part);
+        if (result == null) throw new InvalidArgument(INVALID_DEFINITION, "The splitting function returned no pieces");
+        Object[] pieces = result.toArray();
+        int[] ends = new int[pieces.length];
+        int at = 0;
+        for (int i = 0; i < pieces.length; i++) {
+            if (!(pieces[i] instanceof String piece) || piece.isEmpty() || !part.startsWith(piece, at)
+                    || insidePair(part, at + piece.length())) {
+                throw new InvalidArgument(INVALID_DEFINITION, "Splitting function piece " + i
+                        + " is empty, divides a character or does not continue the text");
+            }
+            at += piece.length();
+            ends[i] = at;
+        }
+        if (at != part.length()) throw new InvalidArgument(INVALID_DEFINITION, "The splitting function omitted text");
+        return ends;
     }
 
     private static boolean insidePair(String text, int index) {

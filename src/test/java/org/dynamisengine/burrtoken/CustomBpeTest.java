@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Custom splitting, Unicode normalization and control subsets (2.1.0): the capabilities NNJava's own byte-level BPE
- * encoder offered before it adopted BurrToken.
+ * Custom splitting, Unicode normalization and control subsets (2.1.0) and splitting functions (2.2.0): the
+ * capabilities NNJava's own byte-level BPE encoder offered before it adopted BurrToken.
  */
 class CustomBpeTest {
     private static final String G = "Ġ"; // the byte-level form of a space
@@ -264,5 +264,105 @@ class CustomBpeTest {
         assertEquals(3, surrogate.position());
         assertEquals(TokenizerFailure.Code.INCOMPATIBLE_OPTIONS,
                 failure(() -> tokenizer.encode("x", new EncodeOptions(true, true), Set.of("<s>"))).code(), "no BOS defined");
+    }
+
+    /** Lowercase words and the stretches between them, as {@code Splitting.pattern("[a-z]+")} divides text. */
+    private static List<String> words(String text) {
+        var pieces = new ArrayList<String>();
+        var matcher = java.util.regex.Pattern.compile("[a-z]+|[^a-z]+").matcher(text);
+        while (matcher.find()) pieces.add(matcher.group());
+        return pieces;
+    }
+
+    @Test
+    void functionsSplitLikeTheEquivalentExpressionButKeepTheirOwnIdentity() {
+        var merges = List.of("b " + G, "a b", G + " c");
+        var function = prepare(Splitting.function("lowercase-words.v1", CustomBpeTest::words), null, merges);
+        var pattern = prepare(Splitting.pattern("[a-z]+"), null, merges);
+        assertArrayEquals(new int[]{257, ' ', 'c'}, function.encode("ab c", PLAIN));
+        String[] alphabet = {"a", "b", "c", " ", "  ", "\n", "1", "中", "😀", "e\u0301", "!"};
+        var random = new Random(7);
+        for (int trial = 0; trial < 500; trial++) {
+            var text = new StringBuilder();
+            for (int i = 0, n = random.nextInt(24); i < n; i++) text.append(alphabet[random.nextInt(alphabet.length)]);
+            String value = text.toString();
+            assertArrayEquals(pattern.encode(value, PLAIN), function.encode(value, PLAIN), value);
+            assertEquals(value, bytesOf(function, function.encode(value, PLAIN)), value);
+        }
+        // The whole text as one piece is the same as no splitting.
+        var whole = prepare(Splitting.function("whole-text", List::of), null, merges);
+        assertArrayEquals(prepare(Splitting.none(), null, merges).encode("ab c ab", PLAIN), whole.encode("ab c ab", PLAIN));
+
+        String id = function.definitionId();
+        assertEquals(id, prepare(Splitting.function("lowercase-words.v1", text -> List.of(text)), null, merges).definitionId(),
+                "the name stands for the function: the same name and data give the same identity");
+        assertNotEquals(id, prepare(Splitting.function("lowercase-words.v2", CustomBpeTest::words), null, merges).definitionId());
+        assertNotEquals(id, pattern.definitionId());
+        assertNotEquals(prepare(Splitting.pattern("[a-z]+"), null, merges).definitionId(),
+                prepare(Splitting.function("[a-z]+", CustomBpeTest::words), null, merges).definitionId(),
+                "a function named like an expression is still a function");
+        assertNotEquals(id, prepare(Splitting.function("lowercase-words.v1", CustomBpeTest::words), Normalizer.Form.NFC, merges).definitionId());
+        assertEquals(Tokenizer.EncoderPath.REFERENCE, function.encoderPath());
+        assertEquals("function lowercase-words.v1", Splitting.function("lowercase-words.v1", List::of).toString());
+    }
+
+    @Test
+    void functionsSeeOnlyTheNormalizedTextBetweenRecognizedControls() {
+        var seen = java.util.Collections.synchronizedList(new ArrayList<String>());
+        var tokenizer = prepare(Splitting.function("recording", text -> {
+            seen.add(text);
+            return List.of(text);
+        }), Normalizer.Form.NFC, List.of(), "<s>", "<t>");
+        String text = "e\u0301<s>x<t>";
+        tokenizer.encode(text, SPECIAL);
+        assertEquals(List.of("\u00e9", "x"), seen, "no empty text after the last control");
+        seen.clear();
+        tokenizer.encode(text, SPECIAL, Set.of("<s>"));
+        assertEquals(List.of("\u00e9", "x<t>"), seen);
+        seen.clear();
+        tokenizer.encode(text, PLAIN);
+        assertEquals(List.of("\u00e9<s>x<t>"), seen);
+        seen.clear();
+        assertArrayEquals(new int[0], tokenizer.encode("", PLAIN));
+        assertEquals(List.of(), seen, "never called for empty text");
+
+        // Batches call the function from several threads.
+        var texts = new ArrayList<String>();
+        for (int i = 0; i < 64; i++) texts.add("ab c ".repeat(i) + "\u00e9");
+        int[] counts = tokenizer.batch(4).count(texts, PLAIN);
+        for (int i = 0; i < texts.size(); i++) assertEquals(tokenizer.encode(texts.get(i), PLAIN).length, counts[i]);
+    }
+
+    @Test
+    void functionResultsMustBeTheTextInWholeNonemptyPieces() {
+        String text = "ab😀";
+        List<List<String>> wrong = List.of(
+                List.of(),                              // omits the text
+                List.of("ab"),                          // omits the end
+                List.of("ab", "😀", "!"),               // adds text
+                List.of("a", "", "b😀"),                // empty piece
+                List.of("ab", "b😀"),                   // overlaps
+                List.of("ba😀"),                        // different text
+                List.of("ab\uD83D", "\uDE00"),          // divides a surrogate pair
+                Arrays.asList("ab", null));             // missing piece
+        for (var pieces : wrong) {
+            var tokenizer = prepare(Splitting.function("fixed", ignored -> pieces), null, List.of());
+            assertEquals(TokenizerFailure.Code.INVALID_DEFINITION, failure(() -> tokenizer.encode(text, PLAIN)).code(),
+                    String.valueOf(pieces));
+        }
+        var none = prepare(Splitting.function("no-list", ignored -> null), null, List.of());
+        assertEquals(TokenizerFailure.Code.INVALID_DEFINITION, failure(() -> none.encode(text, PLAIN)).code());
+        var throwing = prepare(Splitting.function("throws", ignored -> {
+            throw new IllegalStateException("application failure");
+        }), null, List.of());
+        assertEquals("application failure", assertThrows(IllegalStateException.class, () -> throwing.encode(text, PLAIN)).getMessage(),
+                "an exception from the function propagates unchanged");
+
+        java.util.function.Function<String, List<String>> any = List::of;
+        for (String name : Arrays.asList(null, "", "   ", "a\nb", "x".repeat(Splitting.MAX_FUNCTION_NAME + 1))) {
+            assertEquals(TokenizerFailure.Code.INVALID_DEFINITION, failure(() -> Splitting.function(name, any)).code(), name);
+        }
+        assertEquals(TokenizerFailure.Code.INVALID_DEFINITION, failure(() -> Splitting.function("named", null)).code());
+        assertNotNull(Splitting.function("x".repeat(Splitting.MAX_FUNCTION_NAME), any));
     }
 }

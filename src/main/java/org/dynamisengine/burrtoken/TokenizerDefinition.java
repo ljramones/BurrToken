@@ -77,8 +77,9 @@ public final class TokenizerDefinition {
 
     /**
      * Byte-level BPE whose splitting and Unicode normalization the application chooses: a general family's rules, no
-     * splitting, or its own expression ({@link Splitting}), optionally after NFC, NFD, NFKC or NFKD normalization of the
-     * ordinary text between controls. Normalization requires a token for every byte that can occur in UTF-8.
+     * splitting, its own expression or, from 2.2.0, its own function ({@link Splitting}), optionally after NFC, NFD,
+     * NFKC or NFKD normalization of the ordinary text between controls. Normalization requires a token for every byte
+     * that can occur in UTF-8.
      *
      * <p>Token types are used exactly as given: no token is promoted to a control by its spelling, as GGUF-style
      * families do. Decoding tidies spaces only when a family that does so is chosen. Such a definition is not

@@ -101,11 +101,14 @@ final class Profile {
     final boolean custom;
     /** Custom only: all ordinary text between controls is one piece. */
     final boolean unsplit;
+    /** Custom only: the application's splitting function, or null. */
+    final java.util.function.Function<String, ? extends List<String>> splitter;
 
     private Profile(String name, boolean wholeWords, String rule, java.text.Normalizer.Form normalization) {
         this.name = name;
         custom = false;
         unsplit = false;
+        splitter = null;
         this.wholeWords = wholeWords;
         cleanSpaces = false;
         packed = -1;
@@ -135,6 +138,7 @@ final class Profile {
         this.name = name;
         custom = false;
         unsplit = false;
+        splitter = null;
         unicodeSplit = null;
         normalization = null;
         this.packed = packed;
@@ -147,36 +151,50 @@ final class Profile {
 
     /**
      * A custom profile. Its name records the splitting kind and normalization, so the definition identity separates it
-     * from every named family, and the identity's rule list records the family rules or the expression. It always uses
-     * the general encoder.
+     * from every named family, and the identity's rule list records the family rules, the expression or the function's
+     * name. It always uses the general encoder.
      */
     static Profile custom(Splitting splitting, java.text.Normalizer.Form normalization) {
         String suffix = normalization == null ? "" : "+" + normalization.name();
         return switch (splitting.kind) {
-            case FAMILY -> new Profile("custom:" + splitting.value + suffix, GENERAL.get(splitting.value), null, normalization);
-            case NONE -> new Profile("custom:none" + suffix, null, null, normalization);
-            case PATTERN -> new Profile("custom:pattern" + suffix, null, splitting.value, normalization);
+            case FAMILY -> new Profile("custom:" + splitting.value + suffix, GENERAL.get(splitting.value), null, null,
+                    normalization);
+            case NONE -> new Profile("custom:none" + suffix, null, null, null, normalization);
+            case PATTERN -> new Profile("custom:pattern" + suffix, null, splitting.value, null, normalization);
+            case FUNCTION -> new Profile("custom:function" + suffix, null, splitting.value, splitting.function,
+                    normalization);
         };
     }
 
-    private Profile(String name, Profile family, String pattern, java.text.Normalizer.Form normalization) {
+    private Profile(String name, Profile family, String rule,
+                    java.util.function.Function<String, ? extends List<String>> function,
+                    java.text.Normalizer.Form normalization) {
         this.name = name;
         custom = true;
         this.normalization = normalization;
         packed = -1;
-        if (family != null) {
+        splitter = function;
+        if (function != null) {
+            // The rule is the function's name, which stands for it in the identity.
+            wholeWords = false;
+            cleanSpaces = false;
+            rules = List.of(rule);
+            compiled = new Rule[0];
+            unicodeSplit = null;
+            unsplit = false;
+        } else if (family != null) {
             wholeWords = family.wholeWords;
             cleanSpaces = family.cleanSpaces;
             rules = family.rules;
             compiled = family.compiled;
             unicodeSplit = null;
             unsplit = false;
-        } else if (pattern != null) {
+        } else if (rule != null) {
             wholeWords = false;
             cleanSpaces = false;
-            rules = List.of(pattern);
+            rules = List.of(rule);
             compiled = new Rule[0];
-            unicodeSplit = Pattern.compile(pattern, Pattern.UNICODE_CHARACTER_CLASS);
+            unicodeSplit = Pattern.compile(rule, Pattern.UNICODE_CHARACTER_CLASS);
             unsplit = false;
         } else {
             wholeWords = false;

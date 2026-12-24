@@ -1,5 +1,7 @@
 package org.dynamisengine.burrtoken;
 
+import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -8,19 +10,29 @@ import static org.dynamisengine.burrtoken.TokenizerFailure.Code.UNSUPPORTED_RULE
 
 /**
  * How a {@linkplain TokenizerDefinition#customBpe custom byte-level BPE definition} divides ordinary text into pieces
- * before merging. Merges never cross a piece, and every character of the text belongs to exactly one piece.
+ * before merging: a named family's rules, no splitting, a regular expression or a function. Merges never cross a
+ * piece, and every character of the text belongs to exactly one piece.
  *
  * @since 2.1.0
  */
 public final class Splitting {
-    enum Kind { FAMILY, NONE, PATTERN }
+    enum Kind { FAMILY, NONE, PATTERN, FUNCTION }
+
+    /** The longest {@linkplain #function function name}, in UTF-16 units. */
+    public static final int MAX_FUNCTION_NAME = 256;
 
     final Kind kind;
     final String value;
+    final Function<String, ? extends List<String>> function;
 
     private Splitting(Kind kind, String value) {
+        this(kind, value, null);
+    }
+
+    private Splitting(Kind kind, String value, Function<String, ? extends List<String>> function) {
         this.kind = kind;
         this.value = value;
+        this.function = function;
     }
 
     /**
@@ -58,12 +70,39 @@ public final class Splitting {
         return new Splitting(Kind.PATTERN, regex);
     }
 
+    /**
+     * Splitting by application code, such as a lambda. The function receives the ordinary text between recognized
+     * controls, after normalization, and never an empty string. It returns that text's pieces in order: each nonempty,
+     * holding whole characters, and together reproducing the text exactly. Any other result fails the encode with
+     * {@link TokenizerFailure.Code#INVALID_DEFINITION}. An exception thrown by the function propagates unchanged.
+     *
+     * <p>BurrToken cannot inspect a function, so {@code name} stands for it in the definition's identity. Choose a name
+     * that identifies the behavior and change it, for example with a version suffix, whenever the behavior changes. Two
+     * definitions with the same name and data have the same identity even if their functions differ.
+     *
+     * <p>The function must be deterministic and thread-safe: a tokenizer may call it from several threads, for example in
+     * batches. Tokenizer files never supply a function.
+     *
+     * @param name a nonblank name of at most {@value #MAX_FUNCTION_NAME} characters without control characters
+     * @since 2.2.0
+     */
+    public static Splitting function(String name, Function<String, ? extends List<String>> function) {
+        if (name == null || name.isBlank() || name.length() > MAX_FUNCTION_NAME
+                || name.chars().anyMatch(Character::isISOControl)) {
+            throw new InvalidArgument(INVALID_DEFINITION, "A splitting function needs a nonblank name of at most "
+                    + MAX_FUNCTION_NAME + " characters without control characters");
+        }
+        if (function == null) throw new InvalidArgument(INVALID_DEFINITION, "Missing splitting function");
+        return new Splitting(Kind.FUNCTION, name, function);
+    }
+
     @Override
     public String toString() {
         return switch (kind) {
             case FAMILY -> "family " + value;
             case NONE -> "none";
             case PATTERN -> "pattern " + value;
+            case FUNCTION -> "function " + value;
         };
     }
 }
