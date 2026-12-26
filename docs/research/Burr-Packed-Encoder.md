@@ -4,7 +4,7 @@
 
 Burr now has a research encoder that is 6.5 to 32 times faster than the earlier Java 25 vector version and returns exactly the same IDs as llama.cpp. It beats Hugging Face Tokenizers 1.0 on all four workloads and takes 26 to 42% longer than Gigatoken. It is plain Java 25 with the Vector API and no outside libraries.
 
-The timings below are trials on a Mac in normal use. The scored benchmark is scheduled for the night of 17 December. Use its numbers when they exist.
+The timings below are trials on a Mac in normal use, made before the final changes. The scored benchmark of the final version (commit 2e2d35c, released as BurrToken 0.2.0) ran on the night of 17 December; use its numbers. On repeated prompts, remembering words, it took 14 µs at 4K and 121 µs at 32K, against 13 and 100 µs for Gigatoken, 11 and 82 µs for tuetoken and 39 and 343 µs for Hugging Face. Encoding per call without remembering, it took 40 and 232 µs, against 497 µs and 4.77 ms for llama.cpp. The new-text half of that run was stopped by macOS background indexing and is still to be measured. See the [README](../../README.md#speed).
 
 ## Results
 

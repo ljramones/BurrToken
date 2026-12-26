@@ -20,11 +20,13 @@ class ProfileTest {
             boolean visible = (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || b >= 174;
             tokens.add(Character.toString(visible ? b : next++));
         }
-        String[] merges = {"h e", G + " t", G + "t he", "1 2"};
-        for (String merge : merges) tokens.add(merge.replace(" ", ""));
+        // The last three make piece boundaries visible: they join characters that the rules keep apart.
+        String[] merges = {"h e", G + " t", G + "t he", "1 2", "o W", "' S", "3 4"};
+        for (int i = 0; i < 4; i++) tokens.add(merges[i].replace(" ", ""));
         tokens.add("<|endoftext|>");
         tokens.add("<tool>");
         tokens.addAll(List.of(extra));
+        tokens.addAll(List.of("oW", "'S", "34"));
         int[] types = new int[tokens.size()];
         Arrays.fill(types, 1);
         types[260] = 3;
@@ -44,11 +46,54 @@ class ProfileTest {
         assertArrayEquals(new int[] {259, '3'}, gpt2.encode("123", plain));
         assertArrayEquals(new int[] {'1', '2', '3'}, smollm.encode("123", plain), "SmolLM2 splits every digit first");
         assertArrayEquals(new int[] {260, 258}, gpt2.encode(" the", new EncodeOptions(true, false)));
-        assertEquals(Tokenizer.EncoderPath.REFERENCE, gpt2.encoderPath(), "the packed encoder applies Llama 3 rules only");
+        assertNotEquals(Tokenizer.EncoderPath.REFERENCE, gpt2.encoderPath());
+        assertNotEquals(Tokenizer.EncoderPath.REFERENCE, smollm.encoderPath());
+        assertEquals(Tokenizer.EncoderPath.REFERENCE, prepare("qwen2").encoderPath(), "no packed rules for this family yet");
         assertArrayEquals(gpt2.encode("the 12", plain), gpt2.newEncoder().encode("the 12", plain));
         assertArrayEquals(gpt2.encode("the 12", plain), gpt2.newEncoder(gpt2.newWordTable(1)).encode("the 12", plain),
                 "a word table is accepted, as for Llama data outside the packed layout, and the reference ignores it");
     }
+
+    @Test void packedEncoderMatchesTheReference() {
+        String[] texts = {"x'S\u00E9", "x'S", "'S\u00E9", "x's\u00E9", "12345", "a 12345", "'S", "\u00E9'S\u00E9 34",
+                "", " ", "the 12345 the", "  the\n\n 1x2 ", "don't 's 'S x're", "\t the", "a\u00A0the", "\u00E9t\u00E9 2\u00B2",
+                " !!the  ", "the  ", "1 2  3", "\u4E2D\u6587 the", "HelloWorld 12 the", "x\r\n\r\n  y", "\uD83D\uDE00 the"};
+        for (String pre : List.of("gpt-2", "smollm")) {
+            var tokenizer = prepare(pre);
+            for (String text : texts) {
+                for (var options : List.of(new EncodeOptions(false, false), new EncodeOptions(true, true))) {
+                    assertArrayEquals(tokenizer.encodeReference(text, options), tokenizer.encode(text, options), pre + " " + text);
+                }
+            }
+            var encoder = tokenizer.newEncoder();
+            for (String text : texts) assertArrayEquals(tokenizer.encodeReference(text, EncodeOptions.RAW), encoder.encode(text, EncodeOptions.RAW));
+        }
+        var missing = Tokenizer.prepare(definition("smollm", Map.of(), true));
+        assertNotEquals(Tokenizer.EncoderPath.REFERENCE, missing.encoderPath());
+        assertArrayEquals(new int[] {'a', 'b', 258}, missing.encode("a\u0004b the", new EncodeOptions(false, false, true)));
+        assertThrows(IllegalArgumentException.class, () -> missing.encode("a\u0004b", new EncodeOptions(false, false)));
+    }
+
+    @Test void qwenAndGptOssRules() {
+        var plain = new EncodeOptions(false, false);
+        int ow = 262;
+        assertTrue(Arrays.stream(prepare("gpt-2").encode("HelloWorld", plain)).anyMatch(id -> id == ow));
+        assertTrue(Arrays.stream(prepare("qwen2").encode("HelloWorld", plain)).anyMatch(id -> id == ow));
+        assertFalse(Arrays.stream(prepare("gpt-4o").encode("HelloWorld", plain)).anyMatch(id -> id == ow),
+                "o200k splits a word where a capital follows lower case");
+        assertArrayEquals(new int[] {'1', '2', '3'}, prepare("qwen2").encode("123", plain), "Qwen splits every digit");
+        int digits34 = 264;
+        assertArrayEquals(new int[] {259, digits34, '5'}, prepare("gpt-2").encode("12345", plain), "GPT-2 keeps a digit run whole");
+        assertArrayEquals(new int[] {259, digits34, '5'}, prepare("gpt-2").encodeReference("12345", plain));
+        assertArrayEquals(new int[] {259, '3', '4', '5'}, prepare("gpt-4o").encode("12345", plain), "o200k cuts digits in threes");
+        assertArrayEquals(new int[] {'x', '\'', 'S'}, prepare("gpt-2").encode("x'S", plain), "contractions are lower case only");
+        assertArrayEquals(new int[] {'x', '\'', 'S', 0xC3, 0xA9}, Arrays.stream(prepare("gpt-2").encode("x'S\u00E9", plain))
+                .map(id -> id < 256 ? byteOf(prepare("gpt-2"), id) : id).toArray());
+        assertArrayEquals(new int[] {259, '3'}, prepare("gpt-4o").encode("123", plain), "o200k keeps up to three digits");
+        assertEquals("a .", prepare("qwen2").decode(prepare("qwen2").encode("a .", plain), false));
+    }
+
+    private static int byteOf(Tokenizer tokenizer, int id) { return tokenizer.tokenBytes(id, false)[0] & 255; }
 
     @Test void specialTokensFollowLlamaCpp() {
         var gpt2 = prepare("gpt-2");

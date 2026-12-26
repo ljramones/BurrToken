@@ -2,13 +2,22 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>org.dynamisengine</groupId>
-    <artifactId>burr</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <artifactId>burrtoken</artifactId>
+    <version>0.3.0-SNAPSHOT</version>
+    <name>BurrToken</name>
+    <description>Exact Java 25 tokenizer for language models</description>
+    <url>https://github.com/ljramones/BurrToken</url>
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+        </license>
+    </licenses>
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <burr.source.revision>development</burr.source.revision>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2026-12-16T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-18T00:00:00Z</project.build.outputTimestamp>
     </properties>
     <dependencies>
         <dependency>

@@ -29,6 +29,8 @@ final class GeneralEncoder {
     final Map<String, Integer> ids;
     final Set<Integer> endOfGeneration = new HashSet<>();
     private final int[] byteIds = new int[256];
+    /** Bytes that have no token and can occur in UTF-8 text: any at all, and any from 0x80 up. */
+    private final boolean anyMissing, wideMissing;
     private final Map<Long, Integer> ranks;
     private final int[] merged;
     /** Control, unknown and user-defined tokens, longest first. */
@@ -118,13 +120,22 @@ final class GeneralEncoder {
             Integer id = ids.get(String.valueOf(BYTE_CHARS[b]));
             byteIds[b] = id != null && types[id] == NORMAL ? id : -1;
         }
+        boolean any = false, wide = false;
+        for (int b = 0; b < 256; b++) {
+            if (byteIds[b] >= 0) continue;
+            any |= b < 0x80 || (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
+            wide |= b >= 0x80 && (b <= 0xbf || b >= 0xc2 && b <= 0xf4);
+        }
+        anyMissing = any;
+        wideMissing = wide;
         ranks = HashMap.newHashMap(merges.length);
         merged = new int[merges.length];
         for (int rank = 0; rank < merges.length; rank++) {
             String rule = merges[rank];
             int space = rule.indexOf(' ', 1);
             if (space < 0 || space == rule.length() - 1) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Malformed merge");
-            Integer a = normal(rule.substring(0, space)), b = normal(rule.substring(space + 1)), ab = normal(rule.substring(0, space) + rule.substring(space + 1));
+            // llama.cpp merges text and never checks a token's type, so a merge may reach a token it promoted by name.
+            Integer a = ids.get(rule.substring(0, space)), b = ids.get(rule.substring(space + 1)), ab = ids.get(rule.substring(0, space) + rule.substring(space + 1));
             if (a == null || b == null || ab == null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Unresolved byte-level vocabulary component");
             if (ranks.putIfAbsent(pair(a, b), rank) != null) throw new InvalidArgument(INVALID_DEFINITION, MERGE_RANK, rank, "Duplicate merge");
             merged[rank] = ab;
@@ -138,11 +149,6 @@ final class GeneralEncoder {
         specials = special.stream().mapToInt(Integer::intValue).toArray();
         specialText = new byte[specials.length][];
         for (int i = 0; i < specials.length; i++) specialText[i] = tokens[specials[i]].getBytes(StandardCharsets.UTF_8);
-    }
-
-    private Integer normal(String text) {
-        Integer id = ids.get(text);
-        return id != null && types[id] == NORMAL ? id : null;
     }
 
     static int byteOf(char c) {
@@ -166,7 +172,13 @@ final class GeneralEncoder {
         };
     }
 
-    int[] encode(String text, int bos, EncodeOptions options) {
+    int[] encode(String text, int bos, EncodeOptions options) { return encode(text, bos, options, null); }
+
+    /**
+     * Encode, giving ordinary text to {@code packed} when there is one. Text with a byte that has no token goes through
+     * this path's own merging, which refuses or drops it.
+     */
+    int[] encode(String text, int bos, EncodeOptions options, PackedEncoder packed) {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (Character.isHighSurrogate(c) && i + 1 < text.length() && Character.isLowSurrogate(text.charAt(i + 1))) i++;
@@ -194,11 +206,60 @@ final class GeneralEncoder {
             }
             fragments = next;
         }
+        if (packed != null) {
+            packed.begin();
+            if (options.addBos()) packed.append(bos);
+            for (int[] f : fragments) {
+                if (f[2] >= 0) packed.append(f[2]);
+                else if (!missingIn(text, f[0], f[1])) packed.append(text.substring(f[0], f[1]));
+                else {
+                    var ids = new IntList(16);
+                    ordinary(text, f[0], f[1], options.skipMissingBytes(), ids);
+                    for (int i = 0; i < ids.size; i++) packed.append(ids.items[i]);
+                }
+            }
+            return packed.result();
+        }
         for (int[] f : fragments) {
             if (f[2] >= 0) out.add(f[2]);
             else ordinary(text, f[0], f[1], options.skipMissingBytes(), out);
         }
         return out.toArray();
+    }
+
+    /** Whether the UTF-8 form of this text, already checked for surrogates, has a byte with no token. */
+    private boolean missingIn(String text, int from, int to) {
+        if (!anyMissing) return false;
+        for (int i = from; i < to; i++) {
+            char c = text.charAt(i);
+            if (c < 0x80) {
+                if (byteIds[c] < 0) return true;
+            } else if (wideMissing) {
+                int cp = text.codePointAt(i);
+                if (cp > 0xffff) i++;
+                byte[] bytes = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8);
+                for (byte b : bytes) if (byteIds[b & 255] < 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether merging the bytes of every normal token gives that token. The packed encoder looks up a whole piece before
+     * it merges, which gives llama.cpp's IDs for a family without whole-word lookup only when this holds.
+     */
+    boolean mergesReachEveryToken() {
+        for (int t = 0; t < tokens.length; t++) {
+            if (types[t] != NORMAL) continue;
+            byte[] bytes = tokenBytes(t, false);
+            int[] ids = merge(bytes);
+            if (ids.length != 1 || ids[0] != t) {
+                boolean missing = false;
+                for (int id : ids) missing |= id < 0;
+                if (!missing) return false;
+            }
+        }
+        return true;
     }
 
     /** Split as llama.cpp's unicode_regex_split, then merge each word. */
@@ -267,6 +328,21 @@ final class GeneralEncoder {
             Integer whole = ids.get(new String(glyphs));
             if (whole != null) { out.add(whole); return; }
         }
+        // A byte with no token comes back as -1 less its offset in the word.
+        for (int symbol : merge(bytes)) {
+            if (symbol >= 0) { out.add(symbol); continue; }
+            if (skipMissing) continue;
+            int at = -1 - symbol;
+            int cp = first, seen = 0;
+            while (seen + utf8Length(cps[cp]) <= at) seen += utf8Length(cps[cp++]);
+            throw new InvalidArgument(UNREPRESENTABLE_INPUT, UTF16_INDEX, charAt[cp], "The vocabulary has no token for byte 0x"
+                    + Integer.toHexString(bytes[at] & 255));
+        }
+    }
+
+    /** llama.cpp's merge loop over the bytes of one word: by rank, then leftmost. A byte without a token stays -1. */
+    private int[] merge(byte[] bytes) {
+        int n = bytes.length;
         int[] symbol = new int[n], previous = new int[n], next = new int[n];
         for (int i = 0; i < n; i++) {
             symbol[i] = byteIds[bytes[i] & 255];
@@ -286,14 +362,9 @@ final class GeneralEncoder {
             offer(previous[l], l, symbol, queue);
             offer(l, next[l], symbol, queue);
         }
-        for (int i = 0; i >= 0; i = next[i]) {
-            if (symbol[i] >= 0) { out.add(symbol[i]); continue; }
-            if (skipMissing) continue;
-            int cp = first, seen = 0;
-            while (seen + utf8Length(cps[cp]) <= i) seen += utf8Length(cps[cp++]);
-            throw new InvalidArgument(UNREPRESENTABLE_INPUT, UTF16_INDEX, charAt[cp], "The vocabulary has no token for byte 0x"
-                    + Integer.toHexString(bytes[i] & 255));
-        }
+        var result = new IntList(n);
+        for (int i = 0; i >= 0 && n > 0; i = next[i]) result.add(symbol[i] >= 0 ? symbol[i] : -1 - i);
+        return result.toArray();
     }
 
     private static int utf8Length(int cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }

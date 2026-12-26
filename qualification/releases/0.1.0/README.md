@@ -39,3 +39,7 @@ cp qualification/releases/0.1.0/stage.json "$RESOLVED/"
 ```
 
 Record the verified tag commit, actual download URL and new qualification receipt before handing the published pin to EI. The released EI v0.3.0 remains the rollback build during 5x.
+
+## Published
+
+Published on 18 December 2026 as the GitHub release [v0.1.0](https://github.com/ljramones/BurrToken/releases/tag/v0.1.0), with tag `v0.1.0` on `dd58e7885a6511bd92e77fe58eac11b5e7bacd76`. The repository was renamed from `ljramones/Burr` to `ljramones/BurrToken` the same day; the old address redirects. A fresh download into an empty folder gave the reviewed `SHA256SUMS` byte for byte, all three checksums matched, and each asset was identical to the staged copy. The qualification command was not repeated on the download, since its bytes are those qualified on 16 December.

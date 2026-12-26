@@ -11,9 +11,12 @@ import java.util.*;
 public final class ProfileCheck {
     public static void main(String[] a) throws Exception {
         List<String> texts = new ArrayList<>();
-        if (!a[0].equals("decode")) for (String line : Files.readAllLines(Path.of(a[2]))) texts.add(new String(HexFormat.of().parseHex(line), StandardCharsets.UTF_8));
+        if (a[0].equals("llama") || a[0].equals("gguf")) for (String line : Files.readAllLines(Path.of(a[2]))) texts.add(new String(HexFormat.of().parseHex(line), StandardCharsets.UTF_8));
         if (a[0].equals("llama")) llama(Path.of(a[1]), texts);
         else if (a[0].equals("decode")) decode(Path.of(a[1]), a[2], a[3], a[4]);
+        else if (a[0].equals("attrs")) attrs(Path.of(a[1]), a[2]);
+        else if (a[0].equals("speed")) speed(Path.of(a[1]), Path.of(a[2]));
+        else if (a[0].equals("fuzz")) fuzz(Path.of(a[1]), Integer.parseInt(a[2]), Long.parseLong(a[3]), a.length > 4 && a[4].equals("long"));
         else general(Path.of(a[1]), texts, a[3], a[4]);
     }
 
@@ -63,6 +66,95 @@ public final class ProfileCheck {
         System.out.printf("  decodes=%d differ=%d stream-differs=%d%n", lines.size() * 2, differ, stream);
     }
 
+    /** Token classes and ends of generation against llama.cpp's attributes (attr.cpp). */
+    static void attrs(Path file, String attrFile) throws Exception {
+        var kv = gguf(file);
+        String[] tokens = (String[]) kv.get("ggml.tokens"), merges = (String[]) kv.get("ggml.merges");
+        long[] t = (long[]) kv.get("ggml.token_type");
+        int[] types = new int[t.length];
+        for (int i = 0; i < t.length; i++) types[i] = (int) t[i];
+        var tokenizer = open(file);
+        int[] burr = "llama-bpe".equals(kv.get("ggml.pre")) ? types
+                : new GeneralEncoder(Profile.GENERAL.get((String) kv.get("ggml.pre")), tokens, types, merges, tokenizer.eosTokenId()).types;
+        var want = new HashMap<Integer, String>();
+        for (String line : Files.readAllLines(Path.of(attrFile))) {
+            String[] f = line.split(" ");
+            int attr = Integer.parseInt(f[1]);
+            String kind = (attr & 0x180) != 0 ? "STRIP" + attr : (attr & 8) != 0 ? "CONTROL" : (attr & 16) != 0 ? "USER_DEFINED"
+                    : (attr & 1) != 0 ? "UNKNOWN" : (attr & 2) != 0 ? "UNUSED" : "NORMAL";
+            want.put(Integer.parseInt(f[0]), kind + (f[2].equals("1") ? " eog" : ""));
+        }
+        String[] names = {"?", "NORMAL", "UNKNOWN", "CONTROL", "USER_DEFINED", "UNUSED"};
+        int differ = 0;
+        for (int i = 0; i < tokens.length; i++) {
+            String got = names[burr[i]] + (tokenizer.isEndOfGeneration(i) ? " eog" : "");
+            String expected = want.getOrDefault(i, "NORMAL");
+            if (!got.equals(expected) && differ++ < 5) System.out.println("  token " + i + " " + tokens[i] + ": llama.cpp " + expected + ", Burr " + got);
+        }
+        System.out.printf("  tokens=%d special-or-eog=%d differ=%d%n", tokens.length, want.size(), differ);
+    }
+
+    /** Random text from awkward pieces: the packed path against the reference, which matches llama.cpp. */
+    static void fuzz(Path file, int count, long seed, boolean long_) throws Exception {
+        var tokenizer = open(file);
+        String[] pool = {" ", " ", " ", "  ", "\t", "\n", "\r", "\r\n", "\u000B", "\u000C", "\u00A0", "\u2003", "\u3000", "\u0085",
+                "a", "the", "The", "x", "Z", "hello", "World", "0", "1", "7", "12", "123", "2026", "\u00B2", "\u00BD", "\u0663", "\u2167",
+                "'", "'s", "'S", "'re", "'ll", "'ve", "'d", "'m", "'t", "''", "!", ".", ",", "?", "-", "--", "(", ")", "\"", "/", "_", "$", "+",
+                "\u0301", "e\u0301", "\u00E9", "\u00DF", "\u03A3", "\u03C3", "\u4E2D", "\u6587", "\u3042", "\u0645", "\u05D0", "\u0915\u094D",
+                "\uD83D\uDE00", "\uD835\uDC00", "\u200D", "\u00AD", "\uFEFF", "\u0000", "\u0004", "\u0013", "\u001F", "\u007F", "\u0080",
+                "<|endoftext|>", "<|im_start|>", "<|im_end|>", "<", "|", ">"};
+        if (long_) pool = new String[] {" ", " ", " ", " ", "  ", "   ", "\t", "\n", "\n\n", "\r\n", "\r", "\u000B", "\u000C", "a", "the",
+                "The", "x", "Z", "hello", "World", "tokens", "0", "1", "7", "12", "123", "2026", "'", "'s", "'S", "'re", "'ll", "'ve",
+                "'d", "'m", "'t", "''", "'r", "'l", "'v", "!", ".", ",", "?", "-", "--", "(", ")", "\"", "/", "_", "$", "+", "\u0000",
+                "\u001F", "\u007F", "<|endoftext|>", "\u00E9", "\u4E2D"};
+        var random = new Random(seed);
+        int differ = 0, remembered = 0, refused = 0, shown = 0;
+        var encoder = tokenizer.newEncoder();
+        for (int i = 0; i < count; i++) {
+            var text = new StringBuilder();
+            for (int k = random.nextInt(long_ ? 400 : 24); k > 0; k--) text.append(pool[random.nextInt(pool.length)]);
+            String t = text.toString();
+            for (int parse = 0; parse < 2; parse++) {
+                var options = new EncodeOptions(parse == 1, parse == 1, true);
+                int[] want = tokenizer.encodeReference(t, options), got = tokenizer.encode(t, options);
+                if (!Arrays.equals(want, got)) {
+                    differ++;
+                    if (shown++ < 5) System.out.println("  differs " + t.codePoints().mapToObj(c -> String.format("%04X", c)).toList() + "\n    reference " + Arrays.toString(want) + "\n    packed    " + Arrays.toString(got));
+                }
+                if (!Arrays.equals(want, encoder.encode(t, options))) remembered++;
+                try { tokenizer.encode(t, new EncodeOptions(false, parse == 1)); } catch (RuntimeException e) { refused++; }
+            }
+        }
+        System.out.printf("  fuzz %s path=%s texts=%d differ=%d remembering-encoder-differs=%d refused-by-default=%d%n", file.getFileName(), tokenizer.encoderPath(), count * 2, differ, remembered, refused);
+    }
+
+    /** Indicative speed on length-prefixed documents: medians of seven rounds after three to warm up. Not a benchmark. */
+    static void speed(Path file, Path docs) throws Exception {
+        var tokenizer = open(file);
+        var texts = new ArrayList<String>();
+        try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(docs)))) {
+            while (in.available() > 0) texts.add(new String(in.readNBytes(in.readInt()), StandardCharsets.UTF_8));
+        }
+        long bytes = texts.stream().mapToLong(t -> t.getBytes(StandardCharsets.UTF_8).length).sum();
+        var options = new EncodeOptions(false, false, true);
+        var encoder = tokenizer.newEncoder();
+        String[] names = {"reference", "per-call", "remembering"};
+        var line = new StringBuilder(String.format("  %s path=%s docs=%d MB=%.1f", file.getFileName(), tokenizer.encoderPath(), texts.size(), bytes / 1e6));
+        for (int mode = 0; mode < 3; mode++) {
+            long[] times = new long[7];
+            long ids = 0;
+            for (int round = -3; round < 7; round++) {
+                long t0 = System.nanoTime();
+                ids = 0;
+                for (String t : texts) ids += (mode == 0 ? tokenizer.encodeReference(t, options) : mode == 1 ? tokenizer.encode(t, options) : encoder.encode(t, options)).length;
+                if (round >= 0) times[round] = System.nanoTime() - t0;
+            }
+            Arrays.sort(times);
+            line.append(String.format(" | %s %.1f MB/s %.2fM IDs/s", names[mode], bytes / (times[3] / 1e3), ids / (times[3] / 1e3)));
+        }
+        System.out.println(line);
+    }
+
     static Tokenizer open(Path file) throws Exception {
         var kv = gguf(file);
         String[] tokens = (String[]) kv.get("ggml.tokens"), merges = (String[]) kv.get("ggml.merges");
@@ -90,7 +182,8 @@ public final class ProfileCheck {
         int bos = ((Long) kv.get("ggml.bos_token_id")).intValue(), eos = ((Long) kv.get("ggml.eos_token_id")).intValue();
         var tokenizer = Tokenizer.prepare(new TokenizerDefinition("gpt2", (String) kv.get("ggml.pre"), flags, tokens, types, merges, bos, eos));
         System.out.println(file.getFileName() + " pre=" + kv.get("ggml.pre") + " flags=" + flags + " identity " + tokenizer.definitionId() + " path " + tokenizer.encoderPath());
-        long ids = 0, t0 = System.nanoTime(); int differ = 0, refused = 0, shown = 0;
+        long ids = 0, t0 = System.nanoTime(); int differ = 0, refused = 0, shown = 0, remembered = 0, reference = 0;
+        var encoder = tokenizer.newEncoder();
         for (int parse = 0; parse < 2; parse++) {
             List<String> want = Files.readAllLines(Path.of(parse == 0 ? oracle0 : oracle1));
             for (int i = 0; i < texts.size(); i++) {
@@ -98,13 +191,15 @@ public final class ProfileCheck {
                 int[] got = tokenizer.encode(text, new EncodeOptions(false, parse == 1, true));
                 ids += got.length;
                 String g = Arrays.stream(got).mapToObj(String::valueOf).reduce((x, y) -> x + " " + y).orElse("");
+                if (!Arrays.equals(got, encoder.encode(text, new EncodeOptions(false, parse == 1, true)))) remembered++;
+                if (!Arrays.equals(got, tokenizer.encodeReference(text, new EncodeOptions(false, parse == 1, true)))) reference++;
                 if (!g.equals(want.get(i).trim())) { differ++; if (shown++ < 3) System.out.println("  differs #" + i + " parse=" + parse + "\n    want " + want.get(i).trim() + "\n    got  " + g); }
                 try { tokenizer.encode(text, new EncodeOptions(false, parse == 1)); } catch (RuntimeException e) {
                     if (e instanceof TokenizerFailure f && f.code() == TokenizerFailure.Code.UNREPRESENTABLE_INPUT) refused++; else throw e;
                 }
             }
         }
-        System.out.printf("  texts=%d ids=%d differ=%d refused-by-default=%d (%d ms)%n", texts.size() * 2, ids, differ, refused, (System.nanoTime() - t0) / 1_000_000);
+        System.out.printf("  texts=%d ids=%d differ=%d remembering-encoder-differs=%d reference-differs=%d refused-by-default=%d (%d ms)%n", texts.size() * 2, ids, differ, remembered, reference, refused, (System.nanoTime() - t0) / 1_000_000);
     }
 
     static String text(DataInputStream in) throws IOException { return new String(in.readNBytes(in.readInt()), StandardCharsets.UTF_8); }

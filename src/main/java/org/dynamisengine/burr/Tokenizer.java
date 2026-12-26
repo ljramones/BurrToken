@@ -87,8 +87,11 @@ public final class Tokenizer {
             mergedIds = null;
             controls = null;
             definitionDigest = definition.identity();
-            // The packed encoder splits text by Llama 3's rules, so other families never use it.
-            vocabulary = null;
+            // The packed encoder serves a family only with that family's own splitting rules, and only when looking up a
+            // whole piece first cannot change an ID.
+            var family = definition.profile();
+            vocabulary = family.packed < 0 || !general.mergesReachEveryToken() ? null
+                    : PackedEncoder.Vocabulary.of(tokens, definition.merges(), id -> general.tokenBytes(id, false), family.packed, true);
             return;
         }
         general = null;
@@ -195,6 +198,7 @@ public final class Tokenizer {
     int[] encode(PackedEncoder encoder, String text, EncodeOptions options) {
         if (options == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing encode options");
         if (text == null) throw new InvalidArgument(MALFORMED_INPUT, "Missing input text");
+        if (general != null) return general.encode(text, bos, options, encoder);
         if (encoder == null) return encodeReference(text, options);
         encoder.begin();
         if (options.addBos()) encoder.append(bos);

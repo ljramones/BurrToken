@@ -35,11 +35,11 @@ def archive(path, entries, timestamp):
 
 def build(root, dest, source, opts):
     pom = ET.parse(root / "pom.xml").getroot()
-    version = pom.findtext("{*}version")
+    version, artifact = pom.findtext("{*}version"), pom.findtext("{*}artifactId")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Staging requires immutable Maven coordinates")
     stamp = datetime.fromisoformat(pom.findtext("{*}properties/{*}project.build.outputTimestamp")).utctimetuple()[:6]
-    base = f"burr-{version}"
+    base = f"{artifact}-{version}"
     name = base + ".jar"
     command = [root / "mvnw", "-o", "-q", f"-Dburr.source.revision={source}"]
     if opts.maven_cache:
@@ -89,7 +89,7 @@ def build(root, dest, source, opts):
             content[file.relative_to(resources).as_posix()] = file
     archive(suite, content, stamp)
 
-    prefix = f"{base}/repository/org/dynamisengine/burr/{version}/"
+    prefix = f"{base}/repository/org/dynamisengine/{artifact}/{version}/"
     bundle = dest / (base + "-maven.zip")
     archive(bundle, {prefix + name: runtime, prefix + suite.name: suite,
                      prefix + base + ".pom": root / "pom.xml"}, stamp)
@@ -122,8 +122,9 @@ def stage(args):
         if outputs[0] != outputs[1] or (tmp / "a/SHA256SUMS").read_bytes() != (tmp / "b/SHA256SUMS").read_bytes():
             raise ValueError("Clean builds produced different release bytes")
         run(sys.executable, args.leak_scanner, tmp / "a")
-        report = {"source_commit": source, "coordinates": "org.dynamisengine:burr:" + ET.parse(
-            tmp / "build-a/pom.xml").getroot().findtext("{*}version"), "sha256": outputs[0], "clean_builds": 2,
+        pom = ET.parse(tmp / "build-a/pom.xml").getroot()
+        report = {"source_commit": source, "coordinates": "org.dynamisengine:" + pom.findtext("{*}artifactId") + ":"
+            + pom.findtext("{*}version"), "sha256": outputs[0], "clean_builds": 2,
             "runtime_modules": ["java.base"], "optional_modules": ["jdk.incubator.vector"], "home_path_check": "passed", "release_leak_scan": "passed",
             "leak_scanner_sha256": sha(args.leak_scanner)}
         (tmp / "a/stage.json").write_text(json.dumps(report, indent=2) + "\n")

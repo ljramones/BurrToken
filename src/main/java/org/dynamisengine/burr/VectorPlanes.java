@@ -76,11 +76,17 @@ final class VectorPlanes {
 
     private static void trade(int end, long[] planes) {
         for (int to = 0; to < end; to += 8) {
-            IntVector a0 = load(planes, to), a1 = load(planes, to + 2);
-            IntVector a2 = load(planes, to + 4), a3 = load(planes, to + 6);
+            // Written out in place: Native Image does not inline small helpers here, and a vector returned from a
+            // call is allocated and loses its exact type, which stops the compiler from using vector instructions.
+            LongVector l0 = LongVector.fromArray(LONGS, planes, to), l1 = LongVector.fromArray(LONGS, planes, to + 2);
+            LongVector l2 = LongVector.fromArray(LONGS, planes, to + 4), l3 = LongVector.fromArray(LONGS, planes, to + 6);
+            IntVector a0 = l0.reinterpretAsInts(), a1 = l1.reinterpretAsInts();
+            IntVector a2 = l2.reinterpretAsInts(), a3 = l3.reinterpretAsInts();
             // Deal the 64 bytes into four vectors, so that vector r holds bytes r, r + 4, r + 8 and so on.
-            IntVector b0 = a0.blend(up(a1), ODD), b1 = down(a0).blend(a1, ODD);
-            IntVector b2 = a2.blend(up(a3), ODD), b3 = down(a2).blend(a3, ODD);
+            IntVector b0 = a0.blend(l1.lanewise(LSHL, 32).reinterpretAsInts(), ODD);
+            IntVector b1 = l0.lanewise(LSHR, 32).reinterpretAsInts().blend(a1, ODD);
+            IntVector b2 = a2.blend(l3.lanewise(LSHL, 32).reinterpretAsInts(), ODD);
+            IntVector b3 = l2.lanewise(LSHR, 32).reinterpretAsInts().blend(a3, ODD);
             LongVector c0 = b0.blend(b2.rearrange(SWAP), UPPER).reinterpretAsLongs();
             LongVector c1 = b1.blend(b3.rearrange(SWAP), UPPER).reinterpretAsLongs();
             LongVector c2 = b0.rearrange(SWAP).blend(b2, UPPER).reinterpretAsLongs();
@@ -119,9 +125,4 @@ final class VectorPlanes {
         return a.min(b).reduceLanes(MIN);
     }
 
-    private static IntVector load(long[] planes, int at) {
-        return LongVector.fromArray(LONGS, planes, at).reinterpretAsInts();
-    }
-    private static IntVector up(IntVector v) { return v.reinterpretAsLongs().lanewise(LSHL, 32).reinterpretAsInts(); }
-    private static IntVector down(IntVector v) { return v.reinterpretAsLongs().lanewise(LSHR, 32).reinterpretAsInts(); }
 }

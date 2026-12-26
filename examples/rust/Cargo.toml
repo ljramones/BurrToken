@@ -1,0 +1,14 @@
+[package]
+name = "burrtoken"
+version = "0.3.0"
+edition = "2024"
+description = "BurrToken from Rust through the native library libburrtoken"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "example"
+path = "src/main.rs"

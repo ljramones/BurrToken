@@ -35,6 +35,8 @@ final class PackedEncoder {
     private static final int NONE = (1 << 17 + TIE) - 1, EDGE = (1 << 17) - 1;
     private static final long MIX = 0x9e3779b97f4a7c15L, HIGH = 0x8080808080808080L;
     private static final int OTHER = 0, LETTER = 1, NUMBER = 2, SPACE = 3, NEWLINE = 4, QUOTE = 5, MULTI = 6, END = 7;
+    /** Splitting rules: Llama 3's, GPT-2's, or SmolLM2's (GPT-2's after every digit stands alone). */
+    static final int LLAMA3_RULES = 0, GPT2_RULES = 1, SMOLLM_RULES = 2;
     /** Places of the classes in each block of eight longs. The vector kernel finds letters in two parts. */
     static final int LETTERS = 0, CONTROLS = 1, MORE_LETTERS = 2, BREAKS = 3;
     static final int DIGITS = 4, QUOTES = 5, SPACES = 6, WIDE = 7;
@@ -187,6 +189,7 @@ final class PackedEncoder {
     }
 
     private int pieces(byte[] b, int n, int[] out, int size) {
+        if (vocabulary.rules != LLAMA3_RULES) return gptPieces(b, n, out, size);
         int blocks = (n + 128) >>> 6;
         if (planes.length < blocks * 8) planes = new long[blocks * 8 + (blocks & -8)];
         if (vector) VectorPlanes.fill(b, blocks, planes);
@@ -645,6 +648,153 @@ final class PackedEncoder {
         return end < n && count > 1 ? last : end;
     }
 
+    /** Pieces by the GPT-2 rule, which the caller has already checked is the vocabulary's. */
+    private int gptPieces(byte[] b, int n, int[] out, int size) {
+        boolean digitsAlone = vocabulary.rules == SMOLLM_RULES;
+        int blocks = (n + 128) >>> 6;
+        if (planes.length < blocks * 8) planes = new long[blocks * 8 + (blocks & -8)];
+        if (vector) VectorPlanes.fill(b, blocks, planes);
+        else fill(b, blocks, planes);
+        int base = 0;
+        while (base < n) {
+            if (out.length - size < WINDOW + 8) out = more(size, WINDOW);
+            if (((long) LONG.get(b, base) & 0x8080) == 0) {
+                long starts = gptStarts(planes, b, base, digitsAlone);
+                if (starts != 0) {
+                    int start = base;
+                    do {
+                        int end = base + Long.numberOfTrailingZeros(starts);
+                        size = piece(b, start, end, out, size);
+                        start = end;
+                        starts &= starts - 1;
+                    } while (starts != 0);
+                    base = start;
+                    continue;
+                }
+            }
+            int end = gptEnd(b, base, n, digitsAlone);
+            if (out.length - size < end - base + 8) out = more(size, end - base);
+            size = piece(b, base, end, out, size);
+            base = end;
+        }
+        return size;
+    }
+
+    /**
+     * Piece starts after {@code base} by the GPT-2 rule, one bit per byte, for the part of the next 64 bytes that this
+     * window settles. Zero means {@link #gptEnd} must find the next end. A space before letters, digits (GPT-2 only) or
+     * other symbols belongs to them; a run of white space gives up its last character to what follows; a quote that
+     * starts a piece may take a lower-case contraction.
+     */
+    private static long gptStarts(long[] planes, byte[] b, int base, boolean digitsAlone) {
+        int at = base >>> 6 << 3, shift = base & 63;
+        long wide = window(planes, at + WIDE, shift);
+        // Bytes from the first non-ASCII byte on are unknown, and so is the last one, whose neighbour is out of sight.
+        long known = (wide & -wide) - 1 & ~(1L << 63);
+        int limit = Long.bitCount(known);
+        long letters = (window(planes, at + LETTERS, shift) | window(planes, at + MORE_LETTERS, shift)) & known;
+        long digits = window(planes, at + DIGITS, shift) & known, spaces = window(planes, at + SPACES, shift) & known;
+        long white = (spaces | window(planes, at + CONTROLS, shift)) & known;
+        long others = known & ~(letters | digits | white);
+
+        long runs = letters & ~(letters << 1) | others & ~(others << 1);
+        if (!digitsAlone) runs |= digits & ~(digits << 1);
+        long attached = runs & spaces << 1;
+        long start = runs & ~attached | attached >>> 1;
+        if (digitsAlone) start |= digits | digits << 1;
+        long whiteStart = white & ~(white << 1);
+        // The last of two or more white characters starts a piece, unless SmolLM2's digit ends the run first.
+        long longRun = white & ~(white >>> 1) & white << 1;
+        if (digitsAlone) longRun &= ~(digits >>> 1);
+        start |= whiteStart | longRun;
+
+        // White space that reaches the unknown part may end the text or continue, so its run waits for the next window.
+        int cut = limit;
+        if (limit > 0 && (white >>> limit - 1 & 1) != 0) {
+            cut = 63 - Long.numberOfLeadingZeros(whiteStart & (1L << limit) - 1);
+        }
+        for (long quotes = window(planes, at + QUOTES, shift) & known & ~(others << 1) & ~(spaces << 1); quotes != 0;
+                quotes &= quotes - 1) {
+            int q = Long.numberOfTrailingZeros(quotes);
+            if (q >= cut) break;
+            if (q + 3 > limit) {
+                cut = q;
+                break;
+            }
+            int x = b[base + q + 1], y = b[base + q + 2];
+            int length = x == 's' || x == 't' || x == 'm' || x == 'd' ? 2
+                    : (x == 'r' || x == 'v') && y == 'e' || x == 'l' && y == 'l' ? 3 : 0;
+            if (length > 0) start = start & ~((1L << length - 1) - 1 << q + 1) | 1L << q + length;
+        }
+        long keep = cut < limit ? (2L << cut) - 1 : (1L << limit) - 1;
+        return start & keep & ~1L;
+    }
+
+    /**
+     * End of the piece at {@code p} by {@code 's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)},
+     * keeping what no rule matches as a piece of its own, as llama.cpp does. With {@code digitsAlone} every digit is first
+     * cut out on its own, so no piece reaches past one, and white space before a digit ends as text does.
+     */
+    private static int gptEnd(byte[] b, int p, int n, boolean digitsAlone) {
+        if (b[p] == '\'' && p + 1 < n) {
+            int x = b[p + 1], y = p + 2 < n ? b[p + 2] : 0;
+            if (x == 's' || x == 't' || x == 'm' || x == 'd') return p + 2;
+            if (x == 'r' && y == 'e' || x == 'v' && y == 'e' || x == 'l' && y == 'l') return p + 3;
+        }
+        int kind = GptKinds.at(b, p), i = p;
+        if (b[p] == ' ' && p + 1 < n) {
+            int next = GptKinds.at(b, p + 1);
+            if (next != GptKinds.SPACE && !(digitsAlone && next == GptKinds.NUMBER)) {
+                kind = next;
+                i = p + 1;
+            }
+        }
+        if (kind != GptKinds.SPACE) {
+            if (kind == GptKinds.NUMBER && digitsAlone) return i + GptKinds.width(b[i]);
+            do i += GptKinds.width(b[i]); while (i < n && GptKinds.at(b, i) == kind);
+            return i;
+        }
+        int last = p, count = 0;
+        while (i < n && GptKinds.at(b, i) == GptKinds.SPACE) {
+            last = i;
+            i += GptKinds.width(b[i]);
+            count++;
+        }
+        boolean edge = i >= n || digitsAlone && GptKinds.at(b, i) == GptKinds.NUMBER;
+        return edge || count == 1 ? i : last;
+    }
+
+    /** Classes for the GPT-2 rule, made only when a vocabulary uses it. */
+    private static final class GptKinds {
+        static final int OTHER = 0, LETTER = 1, NUMBER = 2, SPACE = 3;
+        private static final byte[] BMP = new byte[0x10000];
+        static {
+            for (int cp = 0; cp < 128; cp++) {
+                BMP[cp] = (byte) (cp >= 'a' && cp <= 'z' || cp >= 'A' && cp <= 'Z' ? LETTER : cp >= '0' && cp <= '9' ? NUMBER
+                        : cp == ' ' || cp >= 9 && cp <= 13 ? SPACE : OTHER);
+            }
+            for (int cp = 128; cp < BMP.length; cp++) BMP[cp] = (byte) of(cp);
+        }
+
+        static int of(int cp) {
+            return switch (CharacterTable.of(cp)) {
+                case CharacterTable.LETTER, CharacterTable.UPPER, CharacterTable.LOWER -> LETTER;
+                case CharacterTable.NUMBER -> NUMBER;
+                case CharacterTable.SPACE -> SPACE;
+                default -> OTHER;
+            };
+        }
+
+        static int at(byte[] b, int i) {
+            int c = b[i];
+            if (c >= 0) return BMP[c];
+            int cp = codePoint(b, i);
+            return cp < 0x10000 ? BMP[cp] : of(cp);
+        }
+
+        static int width(byte lead) { return lead >= 0 ? 1 : (lead & 0xe0) == 0xc0 ? 2 : (lead & 0xf0) == 0xe0 ? 3 : 4; }
+    }
+
     /** Merge every waiting piece, then remember the IDs. */
     private void mergeWaiting(byte[] b) {
         if (queue == 0) return;
@@ -848,6 +998,8 @@ final class PackedEncoder {
     /** Immutable indexes built outside any timer. */
     static final class Vocabulary {
         final int[] single = new int[256];
+        /** Which splitting rules pieces follow. */
+        final int rules;
         final long[] table;
         final int shift;
         final byte[][] pieces;
@@ -860,8 +1012,16 @@ final class PackedEncoder {
 
         /** Null when the definition does not fit this layout. Its text then goes through the reference encoder. */
         static Vocabulary of(String[] names, String[] merges, IntFunction<byte[]> bytes) {
+            return of(names, merges, bytes, LLAMA3_RULES, false);
+        }
+
+        /**
+         * With {@code missingBytes}, a byte may lack a token. The caller then never passes text holding such a byte, which
+         * the reference refuses or drops.
+         */
+        static Vocabulary of(String[] names, String[] merges, IntFunction<byte[]> bytes, int rules, boolean missingBytes) {
             try {
-                return new Vocabulary(names, merges, bytes);
+                return new Vocabulary(names, merges, bytes, rules, missingBytes);
             } catch (Unsupported e) {
                 return null;
             }
@@ -871,7 +1031,8 @@ final class PackedEncoder {
             Unsupported(String message) { super(message, null, false, false); }
         }
 
-        private Vocabulary(String[] names, String[] merges, IntFunction<byte[]> source) {
+        private Vocabulary(String[] names, String[] merges, IntFunction<byte[]> source, int rules, boolean missingBytes) {
+            this.rules = rules;
             if (names.length >= EDGE || merges.length >= 1 << 20) throw new Unsupported("Vocabulary too large to pack");
             Arrays.fill(single, -1);
             int bits = 33 - Integer.numberOfLeadingZeros(names.length);
@@ -905,7 +1066,12 @@ final class PackedEncoder {
                 table[slot + 1] = high;
                 table[slot + 2] = id;
             }
-            for (int id : single) if (id < 0) throw new Unsupported("Missing byte token");
+            for (int b = 0; b < 256; b++) {
+                if (single[b] >= 0) continue;
+                if (!missingBytes) throw new Unsupported("Missing byte token");
+                // No rule names this, so it never merges.
+                single[b] = EDGE;
+            }
             int pairBits = 33 - Integer.numberOfLeadingZeros(merges.length);
             pairs = new long[1 << pairBits];
             Arrays.fill(pairs, -1);
@@ -914,14 +1080,17 @@ final class PackedEncoder {
             for (String rule : merges) {
                 int split = rule.indexOf(' ');
                 String left = rule.substring(0, split), right = rule.substring(split + 1);
-                int target = ids.get(left + right);
+                Integer whole = ids.get(left + right), first = ids.get(left), second = ids.get(right);
+                // A rule may reach a token that is never text here, such as a control token llama.cpp names by its text.
+                if (whole == null || first == null || second == null) throw new Unsupported("Merge outside the text vocabulary");
+                int target = whole;
                 // Merge order follows the ID of the result. Rules with the same result keep their own order.
                 int order = last >>> TIE == target ? last + 1 : target << TIE;
                 if (order <= last || order >>> TIE != target) {
                     throw new Unsupported("Merge order does not follow IDs");
                 }
                 last = order;
-                long key = (long) ids.get(left) << 17 | ids.get(right);
+                long key = (long) first << 17 | second;
                 place(key << 17 + TIE | order);
             }
             for (int pair = 0; pair < bytePairs.length; pair++) {
