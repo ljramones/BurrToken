@@ -73,6 +73,28 @@ Where the host protocol leaves order open, shuffle balanced ABBA and BAAB blocks
 
 The two cache modes double these illustrative lower bounds if each uses the same schedule. A/A is diagnostic. These totals exclude the other pilot checks, setup, parity, warm-up, process runtime, idle retries, restoration and confirmation. Report an updated estimate from the pilot before the long run. Queue comparisons that cannot fit.
 
+## Unattended recovery
+
+Use a single foreground command for an authorized overnight reservation. The [supervisor](../../bench/evaluation/overnight.py) manages a bounded series of independent windows. Its read-only preflight waits for AC power, five minutes without keyboard, trackpad or Touch ID input, and low background activity before acquiring the lock. The supervisor reserves the last 30 minutes for handoff and never starts a window that cannot fit the supplied minimum duration. Specify the return date with an explicit UTC offset.
+
+The supervisor requires a reviewed local window driver. The driver must accept `--out` and `--cutoff` (Unix seconds), handle termination, perform the full lockdown and restoration below, and run its own fresh pilot and evidence gate. It must record measurements only inside its assigned directory. The supervisor starts it under EI’s lock helper and `caffeinate`. Do not pass a tokenizer executable or an individual measurement script as the driver.
+
+```sh
+python3 -B bench/evaluation/overnight.py --driver "$BURR_WINDOW_DRIVER" \
+  --out "$NEW_PRIVATE_DIRECTORY" --return-by "$RETURN_BY_WITH_OFFSET" \
+  --minimum-seconds "$MINIMUM_WINDOW_SECONDS" --attempts "$AUTHORIZED_WINDOW_COUNT"
+```
+
+The driver returns 0 only on completion. After ending a failed campaign and restoring the host, it may return 71 for a registered idle failure, 72 for a display wake or 73 for power loss. Preserve the failed check and its diagnostics. The supervisor verifies marker absence, lock release, runner identities and five distinct listeners before waiting two minutes and checking readiness for a fresh window. All other errors stop automatic recovery. A failed host check or a foreign marker always requires investigation. Never reuse samples, A/A controls or approvals of a plan from an interrupted window.
+
+Display events count from the end of a settling minute with the display off, before the first process. An unattended driver may review its own pilot only by acceptance rules frozen before the window opens. Record those rules, their observed values and any dropped workload with the evidence, and state in the report that the review was automatic.
+
+The registered idle check fails closed when macOS `top` prints an impossible CPU figure, seen on 16 December as `-15331305`. This says nothing about the host. The driver may rerun the unmodified check up to four times for that error alone and must keep each failed record. A busy verdict still ends the window, and every timed process still requires a registered pass.
+
+Each scored interval must span several garbage collections or charge them at their steady rate. A single 64-request batch placed exactly one collection in every 4K `REFERENCE` interval and none in the 32K ones on 16 December. The driver now warms for 16 batches and sums the next 48.
+
+Watch `history.jsonl` and the per-window `controller.log` files. Create `STOP` in the private output directory to request cleanup. Test scheduling and recovery with `python3 -B bench/evaluation/test_overnight.py` before the reservation. These tests use a simulated host and leave launch services, power settings and locks untouched. Follow the existing four-space Python style and `test_*.py` naming convention.
+
 ## Claim the host for the entire window
 
 Use one foreground controller for setup within the window, every cooldown, every measurement and restoration. The OS lock coordinates participating GPU clients. The marker covers EI tools that check it. Other CPU work requires the agreed pause and independent process checks.

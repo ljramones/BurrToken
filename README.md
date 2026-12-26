@@ -14,6 +14,10 @@ Burr targets competitive CPU tokenization with exact ordered IDs. Use primitive 
 
 The [Java 25 comparison](docs/evaluation/Burr-M4-Benchmark-Process.md#java-25-comparison) evaluates the qualified reference, optimized scalar and vectorized encoders in `bench/evaluation/java25/`. Follow the shared host procedure for all evaluation work.
 
+### M4 Max benchmark highlights
+
+On 16 December 2026, the Java 25 reference, optimized scalar and Vector API encoders each passed 2,660 encode checks and 5,320 decode checks before and after warm-up. All three matched the native llama.cpp token order on the 4,096- and 32,768-ID prompts. See the [M4 Max benchmark report](docs/evaluation/Burr-M4-Benchmark-Report-2026-12-16.md) for coverage, timing and limitations.
+
 ## Project concept
 
 Read the [current concept](docs/concept/Burr-Concept.md) or the [original draft 0.1 PDF](docs/concept/Burr-Concept.pdf).
