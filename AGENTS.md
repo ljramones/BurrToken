@@ -6,15 +6,15 @@ BurrToken (formerly Burr) is a standalone Java 25 tokenizer library. The root `R
 
 | Path | Contents |
 | --- | --- |
-| `src/main/java/org/dynamisengine/burr/` | The runtime: `Tokenizer`, `TokenizerDefinition`, `TokenEncoder`, `WordTable`, `StreamDecoder`, the packed encoder and its Vector API kernel |
+| `src/main/java/org/dynamisengine/burrtoken/` | The runtime: `Tokenizer`, `TokenizerDefinition`, `TokenEncoder`, `WordTable`, `StreamDecoder`, the packed encoder and its Vector API kernel |
 | `src/main/resources/META-INF/` | `NOTICE` and third-party licences packaged in the jar |
-| `src/test/java/org/dynamisengine/burr/` | JUnit 5 tests |
+| `src/test/java/org/dynamisengine/burrtoken/` | JUnit 5 tests |
 | `qualification/` | Release evidence: the T0 reference (`t0`), the scalar contract (`scalar`), the portable conformance suite (`conformance`), the llama.cpp oracle (`oracle`), `release.py` and one record per release under `releases/` |
 | `bench/evaluation/` | Benchmark harness and its checks |
 | `scripts/stage-release.py` | Builds and stages a release twice from a clean snapshot |
 | `docs/` | Concept, design, roadmap, implementation status, evaluation and research notes |
 
-The Maven coordinates are `org.dynamisengine:burrtoken:0.2.0` for the current release. The Java package and the automatic module name remain `org.dynamisengine.burr`. Burr 0.1.0 was published as `org.dynamisengine:burr:0.1.0`. Keep historical coordinates, commands and receipts where they describe that older artifact. The runtime has no dependencies outside the JDK, and must keep it that way.
+The Maven coordinates are `org.dynamisengine:burrtoken:1.1.0` for the current release. From 1.0.0 the Java package and the automatic module name are `org.dynamisengine.burrtoken`. Burr 0.1.0 (`org.dynamisengine:burr:0.1.0`) and BurrToken 0.2.0 used `org.dynamisengine.burr`. Keep historical coordinates, commands and receipts where they describe those older artifacts. The runtime has no dependencies outside the JDK, and must keep it that way.
 
 Files pinned by `docs/implementation/baseline.sha256` are historical inputs. Do not edit them. Record progress in `docs/implementation/STATUS.md` and the current roadmap, `docs/roadmap/BurrToken-Roadmap.md`.
 

@@ -77,7 +77,9 @@ def qualify(work, model, oracle, jar, engine_cp, suite=None, version=None, revis
         version = next(line.split(": ", 1)[1] for line in metadata if line.startswith("Implementation-Version: "))
     subprocess.run(["java", "-cp", cp, "ScalarParity", work, expected_id, version], check=True)
     if suite:
-        subprocess.run(["java", "-cp", cp, "BurrSubject", work, expected_id], check=True)
+        # From 1.1.0 the replay includes byte input; run it on the scalar path and on the Vector API path.
+        for flags in ([], ["--add-modules", "jdk.incubator.vector"]):
+            subprocess.run(["java", *flags, "-cp", cp, "BurrSubject", work, expected_id], check=True)
     if revision:
         # Revisions before 1.0.0 keep the source under the old package directory.
         src = work / "Llama3CharacterClasses.java"
