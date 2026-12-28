@@ -1,5 +1,7 @@
 # BurrToken roadmap
 
+**28 December 2026 · [BG0 WordPiece and coverage audit](BurrToken-BG0-Coverage-Audit.md).** DynamisNPU EX-2 tested 2.1.0 against all-MiniLM-L6-v2. 2.1.0 refuses the publisher's `tokenizer.json`. On a derived copy it matches the reference on 2,800 of 3,209 frozen inputs. The [T5-WP milestone](#t5-wp--minilm-wordpiece-proposed-planning-target-220) proposes WP1–WP5 with 2.2.0 as a planning target; it is not a release commitment. The audit also records which release each consumer uses and recommends a [versioned capability matrix](#versioned-capability-matrix-proposed). This is documentation only: nothing was implemented or run.
+
 **23 December 2026 · [2.0.0 user guide](../User-Guide.md).** Version 2.0.0 follows the public 1.0.0 release and the locally staged 1.1.0 build. The supported alignment contract refuses non-reversible mappings. The performance comparison is a separate follow-up under the [paired evaluation plan](../../bench/evaluation/2.0.0.md). Earlier readiness notes describe their dated snapshots.
 
 **23 December 2026.** [2.0.0 release readiness review](BurrToken-2.0.0.md#release-readiness-review) at `aaf7d3a`. The 1.1.0 consumer replay passed on both runtime paths. Outstanding work includes a fresh Llama 3.1 file check, final artifact qualification and controlled performance evidence. Timing remains deferred and unscheduled.
@@ -33,6 +35,7 @@ Status as of 18 December 2026. "Local" means a branch that has not been pushed.
 | 5b-2 · Chat rendering | EI | EI Phase 5 | EI keeps chat rendering | EI roadmap |
 | T4 · One NNJava workload | Burr and NNJava | T3 and a named NNJava training workload | Not started. NNJava does not use BurrToken yet, and nothing is qualified | None |
 | T5 · More profiles | Burr, with each requesting consumer | A consumer's request and an independent oracle | Released in 1.0.0, 19 December: GPT-2, SmolLM2, Qwen3 and gpt-oss | [T5 below](#t5--more-profiles) |
+| T5-WP · MiniLM WordPiece | Burr, with DynamisNPU EX-2 as the requesting consumer | T5's rule, EX-2's frozen corpus and an independent oracle | Proposed 28 December by BG0. Planning target 2.2.0. Nothing implemented | [T5-WP below](#t5-wp--minilm-wordpiece-proposed-planning-target-220) |
 | T6 · Incremental encoding | Burr and EI | EI Phase 7 and qualified full encoding | Waiting for EI Phase 7 | None |
 | T7 · Measured speed work | Burr and EI | EI Phase 7b, after T6 | Waiting for EI Phase 7b. T7.1 not measured. Speed work already delivered in 0.2.0 is recorded separately below | [Delivered in 0.2.0](#delivered-in-020-separately-from-t7) |
 | T8 · Native compilation and distribution | Burr | A verified release | Started 18 December as development work (branch `feature/native`). Nothing native is released | [T8 below](#t8--native-compilation-and-distribution) |
@@ -45,6 +48,9 @@ The order of dependencies is unchanged:
 - T6 needs EI Phase 7.
 - T7 needs EI Phase 7b.
 - T8 adds no condition to EI 5x, 5b-1 or the next tokenizer-profile release.
+- T5-WP needs EX-2's frozen inputs and an independent oracle. It adds no condition to EI 5x, 5b-1, T4, T6, T7 or T8.
+
+**BG0 note, 28 December 2026.** T4's "NNJava does not use BurrToken yet" is true of NNJava's main branch. An unmerged local NNJava branch pins 2.0.0, and the 2.1.0 record qualifies that branch's encoder replay. The row is left as written; see the [audit](BurrToken-BG0-Coverage-Audit.md#consumer-needs).
 
 ## Releases and consumers
 
@@ -55,6 +61,11 @@ The order of dependencies is unchanged:
 | BurrToken 1.0.0 | Profiles: SmolLM2, GPT-2, Qwen3, gpt-oss. Package renamed to `org.dynamisengine.burrtoken` | Released 19 December as GitHub release v1.0.0. Download verified; EI's qualification command passed | Planned for EI Phase 5 and NNJava T4 |
 | BurrToken 1.1.0 | `encodeUtf8`: encoding directly from UTF-8 bytes, and its conformance checks | Staged locally. Reviewed by Astra on 19 December | NNJava corpora, native bindings |
 | BurrToken 1.x | Qwen3 on the fast path, larger vocabularies; then SentencePiece (Gemma 3, Mistral) | Planned | EI Phase 6, then 10 |
+| BurrToken 2.0.0 | Strict UTF-8 input, file loading, document operations and evidence planning. Experimental GGUF and JSON profiles, including WordPiece | GitHub release v2.0.0, tag on `5f89191`, recorded 23 December at `cb3c586` | An unmerged NNJava branch |
+| BurrToken 2.1.0 | `customBpe` and control subsets | GitHub release v2.1.0, published 24 December. Source `255c62f`, record `f1d6f2c` | Qualified against NNJava's frozen encoder record. No consumer pins it yet |
+| BurrToken 2.2.0 (planning target) | [T5-WP](#t5-wp--minilm-wordpiece-proposed-planning-target-220): MiniLM WordPiece | Proposed by BG0 on 28 December. No release commitment | DynamisNPU EX-2; LiteraryNLP possibly |
+
+**BG0 note, 28 December 2026.** The 1.x row and the T5 line "0.5.0 adds a separate SentencePiece encoder" predate 2.0.0, which shipped experimental SentencePiece GGUF pins. 1.1.0 was never published, but LiteraryNLP and Tomoe pin its staged JAR. These rows are left as written.
 
 **EI's plan, agreed with Larry on 17 December 2026:**
 - EI 0.4.0, Phase 4 and 5b-1 stay on Burr 0.1.0.
@@ -91,6 +102,59 @@ A profile is added only when a consumer needs it, and it is qualified against it
 - **Identity.** Each profile gets its own schema name beside `burr.llama31-bpe.v1`, which never changes meaning.
 
 **Exit per profile:** unchanged from the [baseline](Burr-Roadmap.md#t5--add-only-the-profiles-consumers-require).
+
+## T5-WP · MiniLM WordPiece (proposed, planning target 2.2.0)
+
+BG0 proposed this on 28 December 2026; the [audit](BurrToken-BG0-Coverage-Audit.md) holds the evidence. It follows T5's rule.
+
+- **Requesting consumer:** DynamisNPU EX-2. LiteraryNLP has its own, separate implementation of the same pipeline.
+- **First supported profile:** `sentence-transformers/all-MiniLM-L6-v2` at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `tokenizer.json` SHA-256 `be50c362…`. General configurable BERT support is a separate, later decision.
+- **Oracle:** Hugging Face `tokenizers` 0.23.3 and Transformers 5.27.1, run on the unchanged file. EX-2's Java tokenizer is a control, not the oracle.
+- **Version:** "2.2.0" is a planning target. No existing milestone or version uses that number.
+
+| Milestone | Depends on | Scope and exclusions | Regression obligations | Pass criteria | Promotion evidence |
+| --- | --- | --- | --- | --- | --- |
+| WP1 · Publisher file | None | Load the unchanged file. Record the declared truncation and padding separately from caller options, with their own digest. Raw encode and count never apply them, and they stay out of the encoding identity. Specify their precedence and the request provenance. Refuse unknown or unsupported fields by key. Never truncate or discard silently. Do not read sidecar files. | Existing JSON refusals still refuse, now naming the key. GGUF loading is unchanged. | The vendor and derived files load with the same encoding identity, and each refusal names its key. | Load receipts for both files and refusal tests |
+| WP2 · Text parity | WP1 | Delete control characters before mapping whitespace, on the JSON route only. Cover U+000B, U+000C and U+0085 inside words, tab, LF, CR, unassigned code points and the cases that already pass. Introduce a new JSON WordPiece schema version. | mxbai and nomic GGUF IDs and decodes still match llama.cpp b13368, and identity `916484dd…` is unchanged. Inputs that pass on 2.1.0 still pass. | 3,208/3,209 on the unchanged file, with U+2E52 as the only remaining difference | A replay record, plus a compatibility note covering changed IDs and existing v1 pins |
+| WP3 · Unicode and specials | WP2 | Investigate U+2E52 and hypotheses H1–H4. Choose between JDK tables and a reference-pinned table, and record the reproducibility cost. A single difference cannot identify the reference's Unicode version. Literal special tokens stay behind explicit `parseSpecial` and the defaults stay unchanged. Test both settings and a literal PAD inside content. Keep this separate from framing. | All WP2 results | Each probe either matches or has a stated exception | A probe set with expected IDs, and the table's provenance |
+| WP4 · Optional model inputs | WP1, plus keeping the validated template in the definition | A single-sentence operation over existing encoding that returns IDs, attention mask, type IDs where applicable, unpadded length and a truncated flag. Apply the supported template with an explicit length and truncation policy. At length 128, reserve two positions, keep at most 126 pieces and pad on the right. Derive the mask from padding positions, so a literal PAD in content stays attended. Length 128 is a test configuration, separate from the model's limits. Excludes pairs, rectangular batches, tensors and dtype. | Raw encode, count and the `RAW` defaults are unchanged | The framed arrays equal the reference called with `padding="max_length", max_length=n, truncation=True` | Framed-array dumps for single inputs and mixed lengths |
+| WP5 · Qualification | WP1–WP4 | Pin the profile and the oracle. Load the unchanged file. Compare exact IDs and framed arrays separately. Add boundary and refusal tests, and record a disposition for every discrepancy. | Existing profile regressions, GGUF WordPiece and the release suite | 3,209/3,209 for exact parity on this corpus. Any accepted Unicode exception means an explicitly limited claim. | A release-style record. Experimental status is not promoted automatically. |
+
+**EX-2 replacement gate.** EX-2 keeps its local tokenizer until a separately authorized substitution passes the audit's gates 1–5 and EX-2's existing embedding criteria against the independent reference. Its Java runtime must stay free of Python. The same gate applies to LiteraryNLP if it chooses to migrate.
+
+**Follow-ups kept visible:**
+
+- sentence pairs and rectangular batches;
+- cased BERT and broader BERT profiles;
+- WordPiece UTF-16 spans for LiteraryNLP;
+- packed-path performance.
+
+Decoding, offsets, source alignment and streaming for WordPiece remain unverified against Hugging Face.
+
+**Three responsibilities.** BurrToken keeps three logical responsibilities separate:
+
+- **Tokenization:** definitions, encode, count, decode and streaming.
+- **Optional model-input preparation:** WP4.
+- **Document operations:** chunking, alignment, evidence planning and assembly.
+
+Consumers keep the rest:
+
+- EX-2: tensors, execution, pooling and similarity.
+- EI: chat rendering and cache validity.
+- NNJava: training framing, packing and loss masks.
+
+**Where framing belongs.** Framing should be an optional component over the existing `Tokenizer`, in the way `Prompt` and `ContextAssembler` already sit over encoding. It does not belong in `EncodeOptions`, because that would change the raw contract. It does not belong in the loader either, which only records declared settings. `HuggingFaceDefinition` currently checks the template and then discards it, so the definition must keep it.
+
+**When a general stage abstraction earns its cost.** It pays off once a second configuration arrives with a concrete consumer and its own reference, such as cased BERT or another normalizer variant. Without the abstraction, that configuration would duplicate profile checks and segmenter branches. It also needs per-stage reference evidence to qualify each stage. That point comes after WP5, not before. Until then, exact-shape profiles with strict refusal are cheaper and safer.
+
+### Versioned capability matrix (proposed)
+
+- Publish one table with each release, kept with the release record. It has one row per definition and route.
+- Each row gives its status, its evidence and its first unsupported step. The statuses are exact ID parity, count-only, decoding, offsets, experimental opt-in, implementation-only, historical, unsupported, unknown and out-of-scope.
+- Link the table from the README and from each release's notes.
+- Start from the [2.0.0 coverage table](BurrToken-2.0.0.md#tokenizer-coverage-audit) and add the statuses from the [BG0 matrix](BurrToken-BG0-Coverage-Audit.md#3-broader-gaps-bg03).
+
+This page does not change the README.
 
 ## T8 · Native compilation and distribution
 
