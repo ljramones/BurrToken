@@ -1,0 +1,331 @@
+{
+  "version": "2.2.0",
+  "source_commit": "b3a919842c7521757266ad645e9fa2af1f741b75",
+  "coordinates": "org.dynamisengine:burrtoken:2.2.0",
+  "jar_sha256": "47daae96fc353b4a13adb3ac051b44c96144722b0e5d8a5a779387b76f33076b",
+  "suite_sha256": "a3728e01ee093a717e67d7ff53ff16736cd970c3adb718c1ddb6d614b315331d",
+  "bundle_sha256": "6ba5bd48330eb39cf2a9d3d19ca8d1a79f29fbafa25e08deaff8d42bcadd8c67",
+  "environment": {
+    "java": "openjdk 25.0.4 2026-07-21 LTS (Temurin)",
+    "maven": "3.10.3",
+    "oracle_python": "3.11.18",
+    "machine": "arm64"
+  },
+  "staging": {
+    "staging_runs_from_independent_clones": 2,
+    "clean_builds": 4,
+    "third_build_tests": 195,
+    "third_build_jar_identical": true,
+    "release_leak_scan": "passed"
+  },
+  "tests": {
+    "run": 195,
+    "failures": 0,
+    "new_in_bg6": 3
+  },
+  "minilm": {
+    "repository": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "tokenizer_json_sha256": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037",
+    "pin": "burr.hf-wordpiece.v3:c8b5ea7807f47995c06844b8d9cf0137b59e0afbf8216bc986eb714f204a8f45"
+  },
+  "oracle": {
+    "tokenizers": "0.23.3",
+    "wheel": "tokenizers-0.23.3-cp310-abi3-macosx_11_0_arm64.whl",
+    "wheel_sha256": "68649e97d5b43c44c031d8d848874a6eecae8f8fe40ea989aa777a5a83aca716",
+    "installed_copy_identical_to_wheel": true,
+    "settings": "serial, offline; declared settings discarded"
+  },
+  "cross_check": {
+    "transformers": "5.27.1",
+    "backend": "tokenizers 0.23.3, shared with the oracle",
+    "routes": {
+      "auto-dir": {
+        "differ": 74,
+        "differ_empty_second_text": 74,
+        "errors": 0,
+        "lines": 15160,
+        "matched": 15086
+      },
+      "fast-file": {
+        "differ": 74,
+        "differ_empty_second_text": 74,
+        "errors": 0,
+        "lines": 15160,
+        "matched": 15086
+      }
+    },
+    "difference": "Transformers treats an empty second text as no pair",
+    "not_comparable_lines": "refusal policy, refused status and below-frame shapes, which Transformers does not have",
+    "wheels": 33,
+    "torch": false,
+    "transformers_wheel_sha256": "fa82934c056b7cbec8f5db14b2a9ed6ea80ca9e61594f35e434ce208ed5f3ca8"
+  },
+  "bg2_gates": {
+    "checkpoint": true,
+    "counts": true,
+    "determinism": true,
+    "f1": true,
+    "fresh": true,
+    "inputs": true,
+    "inventory": true,
+    "lengths": true,
+    "malformed": true,
+    "mi_determinism": true,
+    "model_inputs": true,
+    "parity": true,
+    "pin": true,
+    "regressions": true,
+    "reproducible": true,
+    "scan": true,
+    "tests": true,
+    "xcheck": true
+  },
+  "unframed_ids": {
+    "frozen/derived/L": 3209,
+    "frozen/derived/P": 3209,
+    "frozen/derived/R": 3209,
+    "frozen/original/L": 3209,
+    "frozen/original/P": 3209,
+    "frozen/original/R": 3209,
+    "probes/CA/L": 30948,
+    "probes/CA/P": 30948,
+    "probes/CA/R": 30948,
+    "sets/derived/L": 43345,
+    "sets/derived/P": 43345,
+    "sets/derived/R": 43345,
+    "sets/original/L": 43345,
+    "sets/original/P": 43345,
+    "sets/original/R": 43345
+  },
+  "malformed_utf16": {
+    "frozen/derived": {
+      "cases": 24,
+      "refused": 24
+    },
+    "frozen/original": {
+      "cases": 24,
+      "refused": 24
+    },
+    "probes/CA": {
+      "cases": 24,
+      "refused": 24
+    },
+    "sets/derived": {
+      "cases": 24,
+      "refused": 24
+    },
+    "sets/original": {
+      "cases": 24,
+      "refused": 24
+    }
+  },
+  "scan": {
+    "contexts": 2224128,
+    "chunks": 272,
+    "pinned_manifest_sha256": "02c43b14cf99ff28d5651724cdeb0d90f6e2bbbda54737ade4645c35a5c6db32",
+    "rule": "full SHA-256 of every candidate chunk and every freshly regenerated oracle chunk, computed separately, equals the pinned manifest",
+    "digest_table_sha256": "1f5d9875c53939771ef1ca64029db0ab7df2feecab958482b1d90e9a82fe9a03",
+    "configurations": [
+      "scalar",
+      "vector",
+      "tr-TR"
+    ]
+  },
+  "determinism": {
+    "bg2_arms": {
+      "enUS": {
+        "files": 20,
+        "identical": 20
+      },
+      "scalar2": {
+        "files": 20,
+        "identical": 20
+      },
+      "trTR": {
+        "files": 20,
+        "identical": 20
+      },
+      "vector": {
+        "files": 20,
+        "identical": 20
+      }
+    },
+    "model_inputs": {
+      "cand-scalar-original:enUS": {
+        "files": 4,
+        "identical": 4
+      },
+      "cand-scalar-original:scalar2": {
+        "files": 4,
+        "identical": 4
+      },
+      "cand-scalar-original:trTR": {
+        "files": 4,
+        "identical": 4
+      },
+      "cand-scalar-original:vector": {
+        "files": 4,
+        "identical": 4
+      },
+      "scalar-original:enUS": {
+        "files": 10,
+        "identical": 10
+      },
+      "scalar-original:scalar2": {
+        "files": 10,
+        "identical": 10
+      },
+      "scalar-original:trTR": {
+        "files": 10,
+        "identical": 10
+      },
+      "scalar-original:vector": {
+        "files": 10,
+        "identical": 10
+      }
+    }
+  },
+  "model_inputs": {
+    "per_file": {
+      "derived": {
+        "lines": 22804,
+        "matched": 22804
+      },
+      "original": {
+        "lines": 22804,
+        "matched": 22804
+      }
+    },
+    "sets": {
+      "batches-dev": {
+        "batches": 32,
+        "distinct": 366,
+        "lines": 804
+      },
+      "batches-heldout": {
+        "batches": 30,
+        "distinct": 276,
+        "lines": 612
+      },
+      "below-frame": {
+        "distinct": 5,
+        "lines": 20
+      },
+      "edge": {
+        "distinct": 102,
+        "lines": 408
+      },
+      "frozen128": {
+        "distinct": 3209,
+        "lines": 12836
+      },
+      "lengths": {
+        "distinct": 74,
+        "lines": 296
+      },
+      "pairs-dev": {
+        "distinct": 1137,
+        "lines": 4548
+      },
+      "pairs-heldout": {
+        "distinct": 640,
+        "lines": 2560
+      },
+      "specials": {
+        "distinct": 180,
+        "lines": 720
+      }
+    },
+    "distinct_cases_or_rows": 5989,
+    "modes": "P and L, each truncating (T) and refusing (R)"
+  },
+  "fresh_unseen": {
+    "seed": 2026122906,
+    "frozen_utc": "2026-12-29T15:31:23Z",
+    "generator_sha256": "cf05acd78aa98d21658f92f54e694842a55f8225d4a8ae6511ea012532942105",
+    "cases_tsv_sha256": "9ebef8777309f9cc741d3079669853bf2003c9ff4aad59c247a0ac02df49b403",
+    "batches_tsv_sha256": "b22491f9a4fa5589b1bafc43d07d850ce593440a343d6e704faca45a96a5dd27",
+    "prior_texts_excluded": 97045,
+    "per_file": {
+      "derived": {
+        "lines": 5640,
+        "matched": 5640
+      },
+      "original": {
+        "lines": 5640,
+        "matched": 5640
+      }
+    },
+    "sets": {
+      "fresh-batches": {
+        "batches": 24,
+        "distinct": 396,
+        "lines": 840
+      },
+      "fresh-pairs": {
+        "distinct": 800,
+        "lines": 3200
+      },
+      "fresh-singles": {
+        "distinct": 400,
+        "lines": 1600
+      }
+    },
+    "distinct_cases_or_rows": 1596,
+    "failures_retained": 0
+  },
+  "regressions": {
+    "gguf_and_native_replays": 18,
+    "json_profiles": 9,
+    "provenance": 28,
+    "prior_profiles_vs_2_1_0": {
+      "families": 6,
+      "lines": 186,
+      "identical": true
+    }
+  },
+  "f1": {
+    "results": 32,
+    "same_outcome_as_fixed_branch_build": 32,
+    "repeat_tenured_peak_MiB_max": 2,
+    "jvm": "-Xmx64m -Xms16m -XX:+UseSerialGC; at-limit runs -Xmx320m; equality runs -Xmx256m; 170 s timeout"
+  },
+  "consumer": {
+    "maven_install": "empty local repository in a path with spaces, file-only build dependency mirror, network denied",
+    "model_inputs_checked": 15160,
+    "raw_encodings_checked": 8899,
+    "failed": 0,
+    "conformance_replay": {
+      "encodes": 2660,
+      "decodes": 5320,
+      "pieces_per_mode": 128256,
+      "utf8_pinned": 2660,
+      "utf8_string_comparisons": 3094,
+      "utf8_refusals": 2447,
+      "range_refusals": 5,
+      "paths": [
+        "SCALAR",
+        "VECTOR"
+      ]
+    },
+    "examples": [
+      "QuickStart",
+      "ModelInputsExample"
+    ],
+    "corrupted_downloads_rejected": "6/6",
+    "removal_and_reinstall": "passed",
+    "user_maven_cache_changed": false,
+    "clean_machine": false
+  },
+  "negative_controls": {
+    "run": 21,
+    "detected": 21,
+    "python_optimized_too": true
+  },
+  "checkpoint": {
+    "branch": "backup/20261229T1511Z/burrtoken-bg2-bg5-ebeb2e3",
+    "tip": "ebeb2e3d8e760a8642839e4d3a9f6cbaef72a7aa"
+  },
+  "performance": "no claim"
+}
