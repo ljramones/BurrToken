@@ -75,11 +75,40 @@ BG1 deletes before mapping, on the JSON route only. The GGUF route keeps llama.c
 - **Model inputs (WP4).** There is still no framing, attention mask, type IDs, padding or truncation. `RAW` is half-framed for BERT. Use `new EncodeOptions(false, true)` for unframed pieces.
 - **EX-2** keeps its local tokenizer. Substitution needs WP3's disposition, WP4 and a separately authorized replacement that passes EX-2's own criteria.
 
-## Verification
+## Verification, 28 December 2026
 
-- **Unit tests.** `WordPieceJsonTest` uses a small MiniLM-shaped fixture whose expected IDs come from the publisher's library. It covers:
-  - acceptance and refusal of each declared field by key path;
-  - the three identities, and parity for empty, short, boundary and overlength text;
-  - the cleaning cases, and refusal of legacy pins;
-  - llama.cpp's order on the GGUF route.
-- **EX-2 corpus.** The BG1 review package compares all 3,209 frozen EX-2 inputs with Hugging Face `tokenizers` 0.23.3 and Transformers 5.27.1, and records the regression replays.
+The candidate is source `9ee3301` (tree `94bddefe`). Two clean offline builds from fresh clones produced the same JAR, SHA-256 `8cd011770ed3973c006f20f9476410de8e942402e30939cc1229a8d46fa0edbe`, and each passed 174 tests. The POM version is still 2.1.0, so the manifest says 2.1.0 too. The JAR records the source revision, and its digest is what identifies it. It is not a release.
+
+**EX-2's frozen corpus.** A fresh Java 25 consumer, compiled against the packaged JAR only, encoded all 3,209 inputs. It ran in scalar and vector JVMs, and the two outputs were byte-identical. The independent reference is Hugging Face `tokenizers` 0.23.3 with Transformers 5.27.1 on the publisher's files only, with no truncation, padding or specials added. Its two call paths agree on every input. The inventory, the oracle digests and the pass rules were frozen from the 2.1.0 run before the candidate was compared.
+
+| Set | Inputs | 2.1.0, derived copy | BG1, publisher file | BG1, derived copy |
+| --- | ---: | ---: | ---: | ---: |
+| Cases | 46 | 45 | 46 | 46 |
+| Fuzz | 3,000 | 2,596 | 3,000 | 3,000 |
+| Code-point probes | 152 | 148 | 151 | 151 |
+| Literal specials | 11 | 11 | 11 | 11 |
+| **Total** | **3,209** | **2,800** | **3,208** | **3,208** |
+
+- **Options.** The table uses `new EncodeOptions(false, true)`. With `new EncodeOptions(false, false)`, compared against the reference with `split_special_tokens=True`, the results are again 3,208 for both files. `RAW` gives `[CLS]` followed by those IDs for every input.
+- **Earlier results.** All 2,800 earlier matches are kept, and all 408 predicted control-character differences are corrected.
+- **The one difference** is the U+2E52 probe above (`ab⹒cd`).
+- **The released 2.1.0 JAR** refuses the publisher file. It does not meet these rules.
+- **Negative controls.** Thirteen altered copies of the evidence each failed the runner for the expected reason:
+  - a missing, duplicated or reordered row;
+  - a changed ID of unchanged length, in either option arm;
+  - a perfect score;
+  - a wrong or legacy pin;
+  - an altered input or oracle;
+  - an omitted mismatch, a tampered baseline, or a refused load.
+
+**Regressions.** The packaged candidate gave 0 ID and 0 decode mismatches on every replay, as did the released 2.1.0 JAR. Identities are unchanged except the JSON WordPiece identity, which is meant to change.
+
+| Replay | Reference | Cases each |
+| --- | --- | ---: |
+| mxbai-embed-large and nomic-embed-text GGUF (`burr.bert-wordpiece.v1:916484dd…`) | llama.cpp b13368 | 7,000 |
+| Invented Unigram fixture | llama.cpp b13368 | 7,000 |
+| Gemma 3 1B GGUF (SentencePiece) | llama.cpp b13368 | 10,434 |
+| 10 llama.cpp BPE vocabularies, real Llama 3.2, Qwen3 and gpt-oss files, and the pinned SmolLM2 fixture | llama.cpp b12977 | 4,000 |
+| Synthetic JSON profiles: WordPiece, Unigram, ByteLevel, Qwen, Tekken, Gemma, NFD, NFKC, NFKD | `tokenizers` 0.23.3 | 500 |
+
+Nothing was timed. The BG1 review package holds the per-case digests, the runner, the negative controls and the regression logs. The frozen inputs and the oracle's full ID lists stay private.

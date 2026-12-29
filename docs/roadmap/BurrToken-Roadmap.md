@@ -109,7 +109,7 @@ A profile is added only when a consumer needs it, and it is qualified against it
 
 BG0 proposed this on 28 December 2026; the [audit](BurrToken-BG0-Coverage-Audit.md) holds the evidence. It follows T5's rule.
 
-**BG1 status, 28 December 2026.** WP1 and WP2 are implemented on a local branch and are not released. The [compatibility notes](BurrToken-BG1-WordPiece.md) describe the declared-settings record, the three identities, the cleaning order and the migration from `burr.hf-wordpiece.v1`. The BG1 review package holds the comparison on EX-2's 3,209 frozen inputs and the regression replays. WP3, WP4 and WP5 have not started. EX-2 keeps its local tokenizer.
+**BG1 status, 28 December 2026.** WP1 and WP2 are implemented on a local branch and are not released. The [compatibility notes](BurrToken-BG1-WordPiece.md) describe the declared-settings record, the three identities, the cleaning order and the migration from `burr.hf-wordpiece.v1`. On EX-2's 3,209 frozen inputs, the packaged candidate (source `9ee3301`) matched the publisher's library on 3,208 with the unchanged file and with the derived copy. The one difference is U+2E52. GGUF, SentencePiece, BPE and synthetic JSON regressions passed, and only the JSON WordPiece identity changed. The BG1 review package holds the evidence. WP3, WP4 and WP5 have not started. EX-2 keeps its local tokenizer.
 
 - **Requesting consumer:** DynamisNPU EX-2. LiteraryNLP has its own, separate implementation of the same pipeline.
 - **First supported profile:** `sentence-transformers/all-MiniLM-L6-v2` at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `tokenizer.json` SHA-256 `be50c362…`. General configurable BERT support is a separate, later decision.
