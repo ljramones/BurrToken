@@ -115,7 +115,7 @@ Nothing changes for existing callers. Pins, IDs, counts and refusals are identic
 | All 3,209 frozen inputs at 128, as single sentences | 12,836/12,836 lines, both files: P and L, truncating and refusing |
 | BG0 edge cases, boundary lengths (125–127 pieces at 128; L−3…L+1 for 14 lengths), special tokens | 1,424/1,424 |
 | Shapes below the frame | 20/20 refused, by design. The reference returns untruncated output there |
-| Pairs: 1,137 development and 640 held-out (mixed scripts), every pair also swapped | 7,108/7,108 lines. Includes 76 equal-length ties (41 with an odd budget) per mode, empty firsts and seconds, exact fits, one-over and lengths 3–5 |
+| Pairs: 1,137 development and 640 held-out (mixed scripts), every pair also swapped | 7,108/7,108 lines. Includes 67 equal-length ties in P and 61 in L (41 and 39 with an odd budget), empty firsts and seconds, exact fits, one-over and lengths 3–5 |
 | Batches: 62 batches of singles and pairs, sizes 0, 1, 2, 7, 32 and 39, uneven and duplicate rows | 1,416/1,416 lines. Every row equals its individual call |
 | Totals per file | 22,804/22,804 on the publisher's file and 22,804/22,804 on the derived file |
 | Unit tests | 192 (179 existing + 13 new) |
