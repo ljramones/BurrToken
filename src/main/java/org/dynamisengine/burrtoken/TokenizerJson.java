@@ -4,8 +4,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -17,7 +20,14 @@ final class TokenizerJson {
 
     private TokenizerJson(String text) { this.text = text; }
 
+    /** A parsed file and the SHA-256 of the exact bytes it was parsed from. */
+    record Parsed(Object value, String sha256) { }
+
     static Object read(Path file) throws IOException {
+        return readSource(file).value();
+    }
+
+    static Parsed readSource(Path file) throws IOException {
         int limit = 64 << 20;
         try (var input = Files.newInputStream(file)) {
             byte[] bytes = input.readNBytes(limit + 1);
@@ -27,12 +37,33 @@ final class TokenizerJson {
             Object value = parser.value(0);
             parser.space();
             check(parser.pos == parser.text.length());
-            return value;
+            return new Parsed(value, sha256(bytes));
+        }
+    }
+
+    static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 
     static void check(boolean valid) throws IOException {
         if (!valid) throw new IOException("Invalid or unsupported tokenizer.json");
+    }
+
+    /**
+     * Refuse a setting, naming its key path. Paths are built from schema names; a key taken from the file is shown
+     * only when it is a short ASCII identifier, so diagnostics never carry other file contents.
+     */
+    static void check(boolean valid, String path, String diagnosis) throws IOException {
+        if (!valid) throw new IOException("Unsupported tokenizer.json setting " + path + ": " + diagnosis);
+    }
+
+    static String key(String parent, String key) {
+        String shown = key.matches("[A-Za-z0-9_]{1,64}") ? key : "<unprintable key>";
+        return parent.isEmpty() ? shown : parent + "." + shown;
     }
 
     private int peek() { return pos == text.length() ? -1 : text.charAt(pos); }

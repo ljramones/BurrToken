@@ -48,6 +48,7 @@ public final class Tokenizer {
     private int[][] controlsByPrefix;
 
     private final String definitionDigest, schema;
+    private final Provenance provenance;
     /** Null for the qualified Llama 3.1 profile. */
     private final GeneralEncoder general;
     private final SentencePieceEncoder spm;
@@ -84,24 +85,47 @@ public final class Tokenizer {
     public String definitionDigest() { return definitionDigest; }
 
     public static Tokenizer prepare(TokenizerDefinition definition) {
-        if (definition == null) throw new InvalidArgument(INVALID_DEFINITION, "Missing tokenizer definition");
-        return new Tokenizer(definition);
+        return prepare(definition, null, null);
     }
 
     /** Prepare a tokenizer only if its full schema-qualified identity matches the caller's pin. */
     public static Tokenizer prepare(TokenizerDefinition definition, String expectedDefinitionId) {
         if (expectedDefinitionId == null) throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Missing expected identity");
-        Tokenizer tokenizer = prepare(definition);
-        if (!tokenizer.definitionId().equals(expectedDefinitionId)) {
+        return prepare(definition, expectedDefinitionId, null);
+    }
+
+    /** A null pin skips the identity check. */
+    static Tokenizer prepare(TokenizerDefinition definition, String expectedDefinitionId, Provenance provenance) {
+        if (definition == null) throw new InvalidArgument(INVALID_DEFINITION, "Missing tokenizer definition");
+        Tokenizer tokenizer = new Tokenizer(definition, provenance);
+        if (expectedDefinitionId != null && !tokenizer.definitionId().equals(expectedDefinitionId)) {
             throw new InvalidArgument(IDENTITY_MISMATCH, "Tokenizer definition differs from the supplied identity");
         }
         return tokenizer;
     }
 
+    /**
+     * Where a definition read from a tokenizer.json came from, kept apart from {@link #definitionId()}.
+     *
+     * <p>{@code fileSha256} covers the file's exact bytes. {@code declaredSettings} is the truncation and padding the
+     * file declares, in canonical form: keys in lexicographic order, no whitespace, an omitted truncation direction
+     * as "Right", an omitted pad_to_multiple_of as null, and an absent section as null.
+     * {@code declaredSettingsSha256} is the SHA-256 of its UTF-8 bytes. Declared settings are validated and recorded
+     * only: encode, count and every other call ignore them, and they never replace the caller's options. Files that
+     * differ only in declared settings or formatting share one definition ID and give the same IDs.
+     *
+     * <p>Experimental: added for the JSON WordPiece route and not yet part of a release.
+     */
+    public record Provenance(String fileSha256, String declaredSettings, String declaredSettingsSha256) { }
+
+    /** The provenance of a definition read from a tokenizer.json, or empty for GGUF files and supplied definitions. */
+    public Optional<Provenance> provenance() { return Optional.ofNullable(provenance); }
+
     /** Versioned digest of the effective definition. Independent of per-call options. */
     public String definitionId() { return schema + ":" + definitionDigest; }
 
-    private Tokenizer(TokenizerDefinition definition) {
+    private Tokenizer(TokenizerDefinition definition, Provenance provenance) {
+        this.provenance = provenance;
         schema = definition.schema();
         cleanSpaces = definition.cleanSpaces();
         vector = PackedEncoder.vectorModule();

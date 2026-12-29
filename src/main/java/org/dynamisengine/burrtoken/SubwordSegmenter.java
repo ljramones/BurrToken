@@ -130,10 +130,15 @@ final class SubwordSegmenter {
             }
             int type = Character.getType(cp);
             int category = cp < 128 ? CharacterTable.OTHER : CharacterTable.of(cp);
+            boolean removed = cp == 0xfffd || type == Character.PRIVATE_USE || type == Character.CONTROL
+                    || type == Character.FORMAT || category == CharacterTable.MARK;
+            // tokenizer.json (burr.hf-wordpiece.v2): BertNormalizer deletes controls before it maps whitespace, so
+            // only tab, LF and CR survive as separators. GGUF keeps llama.cpp's order, where U+000B, U+000C and U+0085
+            // separate words.
+            if (json && removed && cp != '\t' && cp != '\n' && cp != '\r') continue;
             if (cp == 32 || category == CharacterTable.SPACE || (cp >= 9 && cp <= 13)) {
                 emitWord(word, out);
-            } else if (cp == 0xfffd || type == Character.PRIVATE_USE || type == Character.CONTROL || type == Character.FORMAT ||
-                    category == CharacterTable.MARK) {
+            } else if (removed) {
                 continue;
             } else if (punctuation(cp, category) || ideograph(cp)) {
                 emitWord(word, out);

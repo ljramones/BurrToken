@@ -21,8 +21,8 @@ final class TokenizerFiles {
                     : GgufTokenizer.loadExperimental(file, pin);
             return pin == null ? GgufTokenizer.load(file) : GgufTokenizer.load(file, pin);
         }
-        var definition = HuggingFaceDefinition.read(file, experimental);
-        return pin == null ? Tokenizer.prepare(definition) : Tokenizer.prepare(definition, pin);
+        var loaded = HuggingFaceDefinition.read(file, experimental);
+        return Tokenizer.prepare(loaded.definition(), pin, loaded.provenance());
     }
 
     private static Path discover(Path dir) throws IOException {

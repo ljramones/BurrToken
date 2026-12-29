@@ -304,7 +304,8 @@ public final class TokenizerDefinition {
     Profile profile() { return profile; }
     String schema() {
         if (jsonSubword && gemma4()) return "burr.hf-gemma-bpe.v1";
-        if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v1" : "burr.hf-unigram.v1";
+        // v2: controls are deleted before whitespace is mapped (BG1 WP2). v1 identities and pins do not carry over.
+        if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v2" : "burr.hf-unigram.v1";
         if (wordPiece()) return WORDPIECE_SCHEMA;
         if (unigram()) return UNIGRAM_SCHEMA;
         if (phi3) return "burr.phi3-spm.v1";

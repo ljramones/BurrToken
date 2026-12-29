@@ -1,6 +1,7 @@
 package org.dynamisengine.burrtoken;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -11,34 +12,56 @@ import static org.dynamisengine.burrtoken.TokenizerJson.check;
 
 /** Import recognized tokenizer pipelines only. Never execute regexes supplied by a file. */
 final class HuggingFaceDefinition {
+    /** Top-level keys a tokenizer.json may contain. Any other key is refused by name. */
+    private static final Set<String> TOP = Set.of("version", "model", "added_tokens", "normalizer", "pre_tokenizer",
+            "decoder", "truncation", "padding", "post_processor", "role_to_token", "piece_normalizer");
+    /** Canonical declared settings of a file that declares neither truncation nor padding. */
+    static final String NO_SETTINGS = "{\"padding\":null,\"truncation\":null}";
+    private static final int SETTING_LIMIT = 1 << 20;
     private static final String LLAMA = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}|"
             + " ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+";
     private final String[] tokens;
     private final int[] types;
     private final float[] scores;
     private final List<String> names;
+    private String settings = NO_SETTINGS;
 
-    static TokenizerDefinition read(Path path, boolean experimental) throws IOException {
-        var root = object(TokenizerJson.read(path));
-        keys(root, "version", "model", "added_tokens", "normalizer", "pre_tokenizer", "decoder",
-                "truncation", "padding", "post_processor", "role_to_token", "piece_normalizer");
+    /** A definition read from a file, with the file's provenance. */
+    record Loaded(TokenizerDefinition definition, Tokenizer.Provenance provenance) { }
+
+    static Loaded read(Path path, boolean experimental) throws IOException {
+        var parsed = TokenizerJson.readSource(path);
+        var root = object(parsed.value());
+        for (String key : new java.util.TreeSet<>(root.keySet()))
+            check(TOP.contains(key), TokenizerJson.key("", key), "unknown key");
         check("1.0".equals(root.get("version")) || "2.0".equals(root.get("version")));
-        for (String key : List.of("truncation", "padding", "role_to_token", "piece_normalizer"))
-            check(root.get(key) == null);
+        for (String key : List.of("role_to_token", "piece_normalizer"))
+            check(root.get(key) == null, key, "not supported");
         var model = object(root.get("model"));
         String type = string(model.get("type"));
         check(type.equals("BPE") || experimental && (type.equals("WordPiece") || type.equals("Unigram")));
+        if (!type.equals("WordPiece")) {
+            for (String key : List.of("truncation", "padding"))
+                check(root.get(key) == null, key, "declared model-input settings are accepted only by experimental WordPiece");
+        }
         var vocab = new HuggingFaceDefinition(model, list(root.getOrDefault("added_tokens", List.of())));
+        var definition = vocab.definition(root, model, type, experimental);
+        byte[] settings = vocab.settings.getBytes(StandardCharsets.UTF_8);
+        return new Loaded(definition, new Tokenizer.Provenance(parsed.sha256(), vocab.settings, TokenizerJson.sha256(settings)));
+    }
+
+    private TokenizerDefinition definition(Map<String, Object> root, Map<String, Object> model, String type,
+                                           boolean experimental) throws IOException {
         var decoder = object(root.get("decoder"));
         if (experimental && type.equals("BPE") && Boolean.TRUE.equals(model.get("byte_fallback")))
-            return vocab.gemma(root, model, decoder);
+            return gemma(root, model, decoder);
         var pre = object(root.get("pre_tokenizer"));
-        if (type.equals("WordPiece")) return vocab.wordPiece(root, model, pre, decoder);
+        if (type.equals("WordPiece")) return wordPiece(root, model, pre, decoder);
         if (type.equals("Unigram")) {
             check(root.get("normalizer") == null);
-            return vocab.unigram(root, model, pre, decoder);
+            return unigram(root, model, pre, decoder);
         }
-        return vocab.bpe(root, model, pre, decoder, experimental);
+        return bpe(root, model, pre, decoder, experimental);
     }
 
     private HuggingFaceDefinition(Map<String, Object> model, List<?> added) throws IOException {
@@ -218,6 +241,7 @@ final class HuggingFaceDefinition {
         int cls = control("[CLS]"), sep = control("[SEP]"), unknown = control(string(model.get("unk_token")));
         int pad = control("[PAD]");
         check(unknown != pad && unknown != cls && unknown != sep);
+        settings = declared(root, pad);
         if (root.get("post_processor") != null) {
             var post = object(root.get("post_processor"));
             if ("TemplateProcessing".equals(post.get("type"))) {
@@ -225,6 +249,12 @@ final class HuggingFaceDefinition {
                 check(List.of(Map.of("SpecialToken", Map.of("id", "[CLS]", "type_id", 0)),
                         Map.of("Sequence", Map.of("id", "A", "type_id", 0)),
                         Map.of("SpecialToken", Map.of("id", "[SEP]", "type_id", 0))).equals(post.get("single")));
+                check(post.get("pair") == null || List.of(Map.of("SpecialToken", Map.of("id", "[CLS]", "type_id", 0)),
+                        Map.of("Sequence", Map.of("id", "A", "type_id", 0)),
+                        Map.of("SpecialToken", Map.of("id", "[SEP]", "type_id", 0)),
+                        Map.of("Sequence", Map.of("id", "B", "type_id", 1)),
+                        Map.of("SpecialToken", Map.of("id", "[SEP]", "type_id", 1))).equals(post.get("pair")),
+                        "post_processor.pair", "expected the BERT pair template");
                 check(Map.of("[CLS]", Map.of("id", "[CLS]", "ids", List.of(cls), "tokens", List.of("[CLS]")),
                         "[SEP]", Map.of("id", "[SEP]", "ids", List.of(sep), "tokens", List.of("[SEP]")))
                         .equals(post.get("special_tokens")));
@@ -240,6 +270,90 @@ final class HuggingFaceDefinition {
             tokens[i] = token.startsWith("##") ? token.substring(2) : "▁" + token;
         }
         return new TokenizerDefinition(tokens, types, null, cls, sep, unknown, pad, true);
+    }
+
+    /**
+     * Validate the declared truncation and padding and render them canonically: keys in lexicographic order, no
+     * whitespace, an omitted truncation direction as "Right" and an omitted pad_to_multiple_of as null. An absent
+     * and a null section are the same. The result is recorded in the provenance only. It is not part of the
+     * definition's identity and is never applied.
+     */
+    private String declared(Map<String, Object> root, int pad) throws IOException {
+        String truncation = "null", padding = "null";
+        if (root.get("truncation") != null) {
+            var map = section(root.get("truncation"), "truncation", Set.of("max_length", "strategy", "stride"),
+                    Set.of("direction"));
+            int max = count(map.get("max_length"), "truncation.max_length", 1);
+            String strategy = choice(map.get("strategy"), "truncation.strategy", "LongestFirst", "OnlyFirst", "OnlySecond");
+            int stride = count(map.get("stride"), "truncation.stride", 0);
+            check(stride < max, "truncation.stride", "must be less than truncation.max_length");
+            String direction = map.containsKey("direction")
+                    ? choice(map.get("direction"), "truncation.direction", "Right", "Left") : "Right";
+            truncation = "{\"direction\":\"" + direction + "\",\"max_length\":" + max + ",\"stride\":" + stride
+                    + ",\"strategy\":\"" + strategy + "\"}";
+        }
+        if (root.get("padding") != null) {
+            var map = section(root.get("padding"), "padding",
+                    Set.of("strategy", "direction", "pad_id", "pad_type_id", "pad_token"), Set.of("pad_to_multiple_of"));
+            Object strategy = map.get("strategy");
+            String length;
+            if ("BatchLongest".equals(strategy)) {
+                length = "\"BatchLongest\"";
+            } else {
+                check(strategy instanceof Map<?, ?> fixed && fixed.size() == 1 && fixed.containsKey("Fixed"),
+                        "padding.strategy", "expected \"BatchLongest\" or {\"Fixed\": length}");
+                length = "{\"Fixed\":" + count(((Map<?, ?>) strategy).get("Fixed"), "padding.strategy.Fixed", 1) + "}";
+            }
+            String direction = choice(map.get("direction"), "padding.direction", "Right", "Left");
+            Object multiple = map.get("pad_to_multiple_of");
+            String multipleText = multiple == null ? "null" : Integer.toString(count(multiple, "padding.pad_to_multiple_of", 1));
+            int id = count(map.get("pad_id"), "padding.pad_id", 0);
+            int type = count(map.get("pad_type_id"), "padding.pad_type_id", 0);
+            Object token = map.get("pad_token");
+            check(token instanceof String name && !name.isEmpty(), "padding.pad_token", "expected a token name");
+            int named = names.indexOf(token);
+            check(named >= 0, "padding.pad_token", "not in the vocabulary");
+            check(named == id, "padding.pad_id", "differs from the ID of padding.pad_token");
+            check(id == pad, "padding.pad_token", "must name the [PAD] control");
+            padding = "{\"direction\":\"" + direction + "\",\"pad_id\":" + id + ",\"pad_to_multiple_of\":" + multipleText
+                    + ",\"pad_token\":" + quote((String) token) + ",\"pad_type_id\":" + type + ",\"strategy\":" + length + "}";
+        }
+        return "{\"padding\":" + padding + ",\"truncation\":" + truncation + "}";
+    }
+
+    private static Map<String, Object> section(Object value, String path, Set<String> required, Set<String> optional)
+            throws IOException {
+        check(value instanceof Map<?, ?>, path, "expected an object or null");
+        @SuppressWarnings("unchecked")
+        var map = (Map<String, Object>) value;
+        for (String key : new java.util.TreeSet<>(map.keySet()))
+            check(required.contains(key) || optional.contains(key), TokenizerJson.key(path, key), "unknown key");
+        for (String key : required.stream().sorted().toList())
+            check(map.containsKey(key), path + "." + key, "missing");
+        return map;
+    }
+
+    private static int count(Object value, String path, int minimum) throws IOException {
+        check(value instanceof Integer number && number >= minimum && number <= SETTING_LIMIT, path,
+                "expected an integer from " + minimum + " to " + SETTING_LIMIT);
+        return (int) value;
+    }
+
+    private static String choice(Object value, String path, String... allowed) throws IOException {
+        check(value instanceof String text && List.of(allowed).contains(text), path,
+                "expected one of " + String.join(", ", allowed));
+        return (String) value;
+    }
+
+    private static String quote(String text) {
+        var out = new StringBuilder("\"");
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c < 0x20) out.append("\\u%04x".formatted((int) c));
+            else out.append(c);
+        }
+        return out.append('"').toString();
     }
 
     private TokenizerDefinition unigram(Map<String, Object> root, Map<String, Object> model,
