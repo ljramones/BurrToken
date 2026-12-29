@@ -275,7 +275,7 @@ public final class Tokenizer {
         if (bertTemplate == 0)
             throw new InvalidArgument(UNSUPPORTED_RULE, "Model inputs need the validated BERT template of a tokenizer.json "
                     + "WordPiece definition; " + schema + " has none");
-        return new ModelInputs(this, bos, eos, padding);
+        return new ModelInputs(this, bos, eos, padding, bertTemplate == 2);
     }
 
     /** Ordered batches of independent documents using the calling thread. */
