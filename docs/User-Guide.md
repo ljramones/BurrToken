@@ -93,6 +93,23 @@ int[] ids = t.encode(text, new EncodeOptions(false, true), Set.of("<|im_start|>"
 - Token types are used as given: no spelling is promoted to a control, as GGUF families do. The definition ID records the splitting, normalization and data, so it never equals a named family's ID. Custom definitions use the general encoder (`EncoderPath.REFERENCE`) and are not qualified against llama.cpp.
 - The control-subset overloads of `encode`, `count`, `encodeUtf8` and `countUtf8` recognize only the listed control spellings, longest first, with `parseSpecial` on. Other control spellings stay ordinary text. Listing every control gives the usual result; an unknown spelling is refused. They work with byte-level BPE tokenizers, including loaded files, and refuse SentencePiece, WordPiece and Unigram definitions. Sessions, batches, chunking and streams keep all-or-none parsing.
 
+## BERT model inputs (2.2.0-SNAPSHOT, experimental, unreleased)
+
+For an experimental `tokenizer.json` WordPiece file with the BERT template, such as all-MiniLM-L6-v2's, `modelInputs()` prepares the fixed-width arrays a BERT encoder takes. Encoding is unchanged; the content of each sequence is the unframed `encode`. Settings declared in the file are never applied: pass the length, overflow policy and special-token parsing explicitly.
+
+```java
+Tokenizer tokenizer = Tokenizer.loadExperimental(Path.of("tokenizer.json"), pinnedId);
+ModelInputs inputs = tokenizer.modelInputs();
+var options = ModelInputOptions.truncating(128).withParseSpecial(true);   // Hugging Face's default parsing
+
+ModelInput one = inputs.single("A man is eating food.", options);       // [CLS] A [SEP], padded to 128
+ModelInput two = inputs.pair("A man is eating food.", "Someone eats.", options);
+ModelInputBatch batch = inputs.pairs(List.of("q1", "q2"), List.of("d1", "d2"), options);
+int[] ids = batch.inputIds(), mask = batch.attentionMask(), types = batch.tokenTypeIds();  // row-major
+```
+
+`ModelInputOptions.refusing(n)` fails with `LIMIT_EXCEEDED` instead of truncating. A batch fails as a whole with `ModelInputBatch.Failure`, naming the earliest failing row. See the [compatibility notes](roadmap/BurrToken-BG3-BG5-Model-Inputs.md) for the truncation rule, limits and what has been demonstrated.
+
 ## Upgrade and troubleshoot
 
 | Symptom | Action |

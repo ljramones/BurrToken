@@ -1,5 +1,7 @@
 # BurrToken implementation status
 
+**29 December 2026 · BG3–BG5, local branch `feature/bg3-bg5-model-inputs`, 2.2.0-SNAPSHOT, unreleased.** `Tokenizer.modelInputs()` prepares fixed-width BERT inputs (single sentences, pairs, batches) for experimental `tokenizer.json` WordPiece definitions with the validated BERT template. See the [compatibility notes](../roadmap/BurrToken-BG3-BG5-Model-Inputs.md). Encoding and identities are unchanged.
+
 **28 December 2026 · BG2, local branch `feature/bg2-wordpiece-wp3`, 2.2.0-SNAPSHOT, unreleased.** The experimental JSON WordPiece route follows Hugging Face's `BertNormalizer` and `BertPreTokenizer` with the reference's own Unicode tables (generated `BertTables`), under the new schema `burr.hf-wordpiece.v3`. See the [compatibility notes](../roadmap/BurrToken-BG2-WordPiece.md). GGUF WordPiece and all other identities are unchanged.
 
 **28 December 2026 · BG1, local branch `feature/bg1-wordpiece-wp1-wp2`, unreleased.** The experimental JSON WordPiece route loads publisher files that declare truncation and padding. It records them through `Tokenizer.provenance()` and never applies them. It also deletes control characters before mapping whitespace, under the new schema `burr.hf-wordpiece.v2`. See the [compatibility notes](../roadmap/BurrToken-BG1-WordPiece.md). GGUF WordPiece and all other identities are unchanged.
