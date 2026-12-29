@@ -242,6 +242,7 @@ final class HuggingFaceDefinition {
         int pad = control("[PAD]");
         check(unknown != pad && unknown != cls && unknown != sep);
         settings = declared(root, pad);
+        int template = 0;
         if (root.get("post_processor") != null) {
             var post = object(root.get("post_processor"));
             if ("TemplateProcessing".equals(post.get("type"))) {
@@ -258,9 +259,11 @@ final class HuggingFaceDefinition {
                 check(Map.of("[CLS]", Map.of("id", "[CLS]", "ids", List.of(cls), "tokens", List.of("[CLS]")),
                         "[SEP]", Map.of("id", "[SEP]", "ids", List.of(sep), "tokens", List.of("[SEP]")))
                         .equals(post.get("special_tokens")));
+                template = post.get("pair") == null ? 1 : 2;
             } else {
                 check(Map.of("type", "BertProcessing", "cls", List.of("[CLS]", cls), "sep", List.of("[SEP]", sep))
                         .equals(post));
+                template = 2;
             }
         }
         for (int i = 0; i < tokens.length; i++) {
@@ -269,7 +272,7 @@ final class HuggingFaceDefinition {
             check(!token.isEmpty() && !token.contains("▁") && !token.equals("##"));
             tokens[i] = token.startsWith("##") ? token.substring(2) : "▁" + token;
         }
-        return new TokenizerDefinition(tokens, types, null, cls, sep, unknown, pad, true);
+        return new TokenizerDefinition(tokens, types, null, cls, sep, unknown, pad, true, template);
     }
 
     /**

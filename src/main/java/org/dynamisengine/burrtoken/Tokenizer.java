@@ -56,6 +56,7 @@ public final class Tokenizer {
     /** Null when the definition does not fit the packed layout. */
     private final PackedEncoder.Vocabulary vocabulary;
     private final boolean vector;
+    private final int bertTemplate, padding;
 
     /** Load established tokenizer profiles from a local file or unambiguous model directory. */
     public static Tokenizer load(java.nio.file.Path path) throws java.io.IOException {
@@ -127,6 +128,8 @@ public final class Tokenizer {
     private Tokenizer(TokenizerDefinition definition, Provenance provenance) {
         this.provenance = provenance;
         schema = definition.schema();
+        bertTemplate = definition.bertTemplate();
+        padding = bertTemplate == 0 ? -1 : definition.stops()[0];
         cleanSpaces = definition.cleanSpaces();
         vector = PackedEncoder.vectorModule();
         if (definition.sentencePiece()) {
@@ -259,6 +262,20 @@ public final class Tokenizer {
     String activeLiteral(int id, boolean parseSpecial) {
         int type = types[id];
         return type == 4 || parseSpecial && (type == CONTROL || type == 2) ? tokens[id] : null;
+    }
+
+    /**
+     * Fixed-width BERT model inputs: IDs, attention mask, token type IDs, unpadded length and truncation flag. Available
+     * for an experimental {@code tokenizer.json} WordPiece definition whose {@code post_processor} is the validated BERT
+     * template; any other tokenizer refuses with {@link TokenizerFailure.Code#UNSUPPORTED_RULE}. Encoding is unchanged.
+     *
+     * @since 2.2.0
+     */
+    public ModelInputs modelInputs() {
+        if (bertTemplate == 0)
+            throw new InvalidArgument(UNSUPPORTED_RULE, "Model inputs need the validated BERT template of a tokenizer.json "
+                    + "WordPiece definition; " + schema + " has none");
+        return new ModelInputs(this, bos, eos, padding);
     }
 
     /** Ordered batches of independent documents using the calling thread. */

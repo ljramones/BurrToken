@@ -44,6 +44,8 @@ public final class TokenizerDefinition {
     private final int unknown;
     private final boolean phi3;
     private final boolean jsonSubword;
+    /** Validated BERT template of a tokenizer.json WordPiece definition: 0 none, 1 single only, 2 single and pair. */
+    private final int bertTemplate;
     private final float[] scores;
     private final int[] stops;
     private final String[] vocabulary;
@@ -107,6 +109,7 @@ public final class TokenizerDefinition {
     private TokenizerDefinition(String model, String preTokenizer, Map<String, Boolean> flags,
             String[] vocabulary, int[] tokenTypes, String[] merges, int bos, int eos, boolean experimental, Profile json) {
         jsonSubword = false;
+        bertTemplate = 0;
         unknown = -1;
         phi3 = false;
         scores = null;
@@ -184,6 +187,7 @@ public final class TokenizerDefinition {
                                 boolean prefix, boolean phi3, int[] stops, boolean jsonGemma) {
         unknown = -1;
         jsonSubword = jsonGemma;
+        bertTemplate = 0;
         this.phi3 = phi3;
         if (vocabulary == null || types == null || (scores == null && rawMerges == null) || stops == null ||
                 vocabulary.length == 0 || vocabulary.length > MAX_VOCABULARY ||
@@ -236,7 +240,19 @@ public final class TokenizerDefinition {
 
     TokenizerDefinition(String[] pieces, int[] types, float[] scores,
                         int bos, int eos, int unknown, int padding, boolean jsonSubword) {
+        this(pieces, types, scores, bos, eos, unknown, padding, jsonSubword, 0);
+    }
+
+    /**
+     * {@code bertTemplate} is not part of the identity: it is validated to be exactly the BERT template, so it decides only
+     * whether model inputs are available, never an ID that {@code encode} returns.
+     */
+    TokenizerDefinition(String[] pieces, int[] types, float[] scores,
+                        int bos, int eos, int unknown, int padding, boolean jsonSubword, int bertTemplate) {
         this.jsonSubword = jsonSubword;
+        if (bertTemplate < 0 || bertTemplate > 2 || (bertTemplate > 0 && (!jsonSubword || scores != null || bos < 0 || padding < 0)))
+            throw new InvalidArgument(INVALID_DEFINITION, "Invalid BERT template");
+        this.bertTemplate = bertTemplate;
         if (pieces == null || types == null || pieces.length == 0 || pieces.length > MAX_VOCABULARY ||
                 pieces.length != types.length || (scores != null && scores.length != pieces.length) ||
                 unknown < 0 || unknown >= types.length || bos < -1 || bos >= types.length ||
@@ -300,6 +316,7 @@ public final class TokenizerDefinition {
     int[] tokenTypes() { return tokenTypes.clone(); }
     String[] merges() { return merges.clone(); }
     int bos() { return bos; }
+    int bertTemplate() { return bertTemplate; }
     int eos() { return eos; }
     Profile profile() { return profile; }
     String schema() {
