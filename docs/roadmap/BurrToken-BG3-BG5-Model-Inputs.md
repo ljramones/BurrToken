@@ -101,3 +101,26 @@ It does not show support for:
 ## Migration
 
 Nothing changes for existing callers. Pins, IDs, counts and refusals are identical to BG2's, and the new types are additive. To prepare inputs that EX-2's model expects, pass `truncating(128).withParseSpecial(true)`. EX-2 keeps its local tokenizer until a separately authorized substitution passes its own gates.
+
+## Qualification (final source `3afdcd4`, JAR SHA-256 `0515d6c7…`)
+
+**Setup.**
+- Reference: Hugging Face tokenizers 0.23.3, run offline and serially on the unchanged MiniLM file. Its declared settings were discarded, and explicit `longest_first` truncation and right padding were applied.
+- Case selection, seeds and the tie rule were frozen before any Java was written.
+- Held-out pairs and batches were compared once, in BG5.
+- The Transformers 5.27.1 cross-check was not run: its only offline copy was removed by another project's cleanup before BG5. Nothing was substituted or installed.
+
+| Check | Result |
+| --- | --- |
+| All 3,209 frozen inputs at 128, as single sentences | 12,836/12,836 lines, both files: P and L, truncating and refusing |
+| BG0 edge cases, boundary lengths (125–127 pieces at 128; L−3…L+1 for 14 lengths), special tokens | 1,424/1,424 |
+| Shapes below the frame | 20/20 refused, by design. The reference returns untruncated output there |
+| Pairs: 1,137 development and 640 held-out (mixed scripts), every pair also swapped | 7,108/7,108 lines. Includes 76 equal-length ties (41 with an odd budget) per mode, empty firsts and seconds, exact fits, one-over and lengths 3–5 |
+| Batches: 62 batches of singles and pairs, sizes 0, 1, 2, 7, 32 and 39, uneven and duplicate rows | 1,416/1,416 lines. Every row equals its individual call |
+| Totals per file | 22,804/22,804 on the publisher's file and 22,804/22,804 on the derived file |
+| Unit tests | 192 (179 existing + 13 new) |
+| BG2's accepted suite on the final bytes | 13/13 gates. Unframed IDs 3,209/3,209 and 43,345/43,345, scan 2,224,128/2,224,128, pin and provenance 28/28; negative controls 13/13 |
+| 18 GGUF and native replays; 9 JSON profiles | All pass. Logs identical to BG2's apart from paths |
+| Scalar, vector, repeat JVM, `en-US`, `tr-TR` | Byte-identical outputs |
+| External Java consumer, no Python, network denied | 8,250/8,250 results. Both documented examples compile with `-Werror` and run |
+| Two clean offline builds | Byte-identical JARs, revision `3afdcd4`, 2.2.0-SNAPSHOT |
