@@ -125,6 +125,26 @@ Version 2.1.0 only adds API: `TokenizerDefinition.customBpe`, `Splitting`, and `
 
 Version 2.2.0 only adds API: `Tokenizer.modelInputs()`, `Tokenizer.provenance()` and the types `ModelInputs`, `ModelInput`, `ModelInputBatch` and `ModelInputOptions`. Every GGUF, BPE, SentencePiece, Unigram and Gemma definition keeps its identity, IDs and counts. One experimental identity changes on purpose: Hugging Face `tokenizer.json` WordPiece definitions move from `burr.hf-wordpiece.v1` to `burr.hf-wordpiece.v3`, and a stored v1 pin fails with `IDENTITY_MISMATCH`. Review the new identity and re-pin it, as the [2.2.0 release notes](docs/roadmap/BurrToken-2.2.0.md#upgrade-and-rollback) describe. To roll back, depend on 2.1.0 again and restore the v1 pin.
 
+### Conformance suite
+
+The optional conformance suite replays the Llama 3.1 conformance cases through your own tokenizer facade; see the [conformance guide](qualification/conformance/README.md). After verifying the ZIP, install it from the same directory as the `conformance` classifier and use it on the test class path.
+
+```sh
+(cd burrtoken-2.2.0/repository/org/dynamisengine/burrtoken/2.2.0 &&
+  mvn install:install-file -Dfile=burrtoken-2.2.0-conformance.jar -DgroupId=org.dynamisengine \
+    -DartifactId=burrtoken -Dversion=2.2.0 -Dpackaging=jar -Dclassifier=conformance)
+```
+
+```xml
+<dependency>
+    <groupId>org.dynamisengine</groupId>
+    <artifactId>burrtoken</artifactId>
+    <version>2.2.0</version>
+    <classifier>conformance</classifier>
+    <scope>test</scope>
+</dependency>
+```
+
 ## UTF-8 input
 
 `encodeUtf8(bytes, offset, length, options)`, on `Tokenizer` and on `TokenEncoder`, encodes a slice of a byte array as UTF-8 text. It returns exactly the IDs `encode` returns for the same text as a String, under every option. Use it when the text arrives as bytes, from files, network requests or native callers.
@@ -169,7 +189,7 @@ How each family was checked: [qualification/profiles](qualification/profiles/REA
 | Version | Published | Download verified | Consumer adapter tests | Consumer acceptance |
 | --- | --- | --- | --- | --- |
 | Burr 0.1.0 | Yes, 18 December ([v0.1.0](https://github.com/ljramones/BurrToken/releases/tag/v0.1.0)) | Yes, byte-identical to the qualified staging | ExpressoInference: Gates A–E passed on the staged bytes, 16 December, including all four live captures | EI 0.4.0 approved it on conditions, two of which are not yet recorded as met. EI 0.4.0 is not yet published |
-| BurrToken 2.2.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.2.0) | See the release checksums | [Qualification record](qualification/releases/2.2.0/README.md) | Separate per consumer |
+| BurrToken 2.2.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.2.0) | See the release checksums | [Qualification record](https://github.com/ljramones/BurrToken/tree/9998611ef40ac0608751bccb3cc3a5d247e2240b/qualification/releases/2.2.0) | Separate per consumer |
 | BurrToken 2.1.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.1.0) | See the release checksums | [Qualification record](qualification/releases/2.1.0/README.md) | Separate per consumer |
 | BurrToken 2.0.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.0.0) | See the release checksums | See release notes | Separate per consumer |
 | BurrToken 1.1.0 | Staged locally | [Qualification record](qualification/releases/1.1.0/README.md) | See record | Separate per consumer |

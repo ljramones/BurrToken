@@ -14,7 +14,7 @@ BurrToken (formerly Burr) is a standalone Java 25 tokenizer library. The root `R
 | `scripts/stage-release.py` | Builds and stages a release twice from a clean snapshot |
 | `docs/` | Concept, design, roadmap, implementation status, evaluation and research notes |
 
-The Maven coordinates are `org.dynamisengine:burrtoken:1.1.0` for the current release. From 1.0.0 the Java package and the automatic module name are `org.dynamisengine.burrtoken`. Burr 0.1.0 (`org.dynamisengine:burr:0.1.0`) and BurrToken 0.2.0 used `org.dynamisengine.burr`. Keep historical coordinates, commands and receipts where they describe those older artifacts. The runtime has no dependencies outside the JDK, and must keep it that way.
+The Maven coordinates are `org.dynamisengine:burrtoken:2.2.0` for the current release. From 1.0.0 the Java package and the automatic module name are `org.dynamisengine.burrtoken`. Burr 0.1.0 (`org.dynamisengine:burr:0.1.0`) and BurrToken 0.2.0 used `org.dynamisengine.burr`. Keep historical coordinates, commands and receipts where they describe those older artifacts. The runtime has no dependencies outside the JDK, and must keep it that way.
 
 Files pinned by `docs/implementation/baseline.sha256` are historical inputs. Do not edit them. Record progress in `docs/implementation/STATUS.md` and the current roadmap, `docs/roadmap/BurrToken-Roadmap.md`.
 

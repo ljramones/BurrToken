@@ -1,6 +1,6 @@
 # Llama 3.1 conformance replay
 
-Use the `conformance` classifier of `org.dynamisengine:burrtoken:1.1.0` on the test classpath. It has no runtime dependencies. A Java 25 consumer implements `org.dynamisengine.burrtoken.conformance.ConformanceSuite.Subject` by delegating its five methods to its actual tokenizer facade. Load the qualified GGUF through the consumer and call `ConformanceSuite.verify(subject)`. The returned counts are 2,660 encodes, 5,320 decodes and 128,256 token pieces per mode. Errors identify the case, operation and options.
+Use the `conformance` classifier of `org.dynamisengine:burrtoken:2.2.0` on the test classpath. It has no runtime dependencies. The [README](../../README.md#conformance-suite) shows how to install it from the release's Maven ZIP. A Java 25 consumer implements `org.dynamisengine.burrtoken.conformance.ConformanceSuite.Subject` by delegating its five methods to its actual tokenizer facade. Load the qualified GGUF through the consumer and call `ConformanceSuite.verify(subject)`. The returned counts are 2,660 encodes, 5,320 decodes and 128,256 token pieces per mode. Errors identify the case, operation and options.
 
 ## Byte input, from 1.1.0
 
