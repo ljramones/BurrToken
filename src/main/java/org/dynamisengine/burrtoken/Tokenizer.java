@@ -115,11 +115,17 @@ public final class Tokenizer {
      * only: encode, count and every other call ignore them, and they never replace the caller's options. Files that
      * differ only in declared settings or formatting share one definition ID and give the same IDs.
      *
-     * <p>Experimental: added for the JSON WordPiece route and not yet part of a release.
+     * <p>Experimental, for the JSON WordPiece route.
+     *
+     * @since 2.2.0
      */
     public record Provenance(String fileSha256, String declaredSettings, String declaredSettingsSha256) { }
 
-    /** The provenance of a definition read from a tokenizer.json, or empty for GGUF files and supplied definitions. */
+    /**
+     * The provenance of a definition read from a tokenizer.json, or empty for GGUF files and supplied definitions.
+     *
+     * @since 2.2.0
+     */
     public Optional<Provenance> provenance() { return Optional.ofNullable(provenance); }
 
     /** Versioned digest of the effective definition. Independent of per-call options. */

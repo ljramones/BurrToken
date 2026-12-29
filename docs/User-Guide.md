@@ -1,18 +1,18 @@
-# BurrToken 2.1.0 user guide
+# BurrToken 2.2.0 user guide
 
 Use BurrToken to count a request before sending it, prepare training documents or fit cited evidence inside a model's context window. All examples run locally with JDK 25. The library reads tokenizer data and never calls a model. Your application controls access, retrieval, chat formatting and generation.
 
 ## First run
 
-Download the runtime JAR and checksums from [v2.1.0](https://github.com/ljramones/BurrToken/releases/tag/v2.1.0) or follow the [Maven installation](../README.md#install). From the repository root with the downloaded JAR in that directory, set `MODEL` to a trusted, supported GGUF file or tokenizer.json. A directory works when it contains exactly one candidate.
+Download the runtime JAR and checksums from [v2.2.0](https://github.com/ljramones/BurrToken/releases/tag/v2.2.0) or follow the [Maven installation](../README.md#install). From the repository root with the downloaded JAR in that directory, set `MODEL` to a trusted, supported GGUF file or tokenizer.json. A directory works when it contains exactly one candidate.
 
 ```sh
 MODEL=/path/to/model.gguf
-grep '  burrtoken-2.1.0.jar$' SHA256SUMS | shasum -a 256 -c - &&
-  java -cp burrtoken-2.1.0.jar examples/QuickStart.java "$MODEL"
+grep '  burrtoken-2.2.0.jar$' SHA256SUMS | shasum -a 256 -c - &&
+  java -cp burrtoken-2.2.0.jar examples/QuickStart.java "$MODEL"
 ```
 
-For a source build use `./mvnw clean verify` and `java -cp target/burrtoken-2.1.0.jar examples/QuickStart.java "$MODEL"`. The [complete program](../examples/QuickStart.java) prints a definition ID, the byte path, counts before and after editing, a citation count and a selection summary. On the tested Qwen3 0.6B Q8_0 vocabulary the first sentence uses six tokens and the edited text uses eleven. Counts vary with the tokenizer and options.
+For a source build use `./mvnw clean verify` and `java -cp target/burrtoken-2.2.0.jar examples/QuickStart.java "$MODEL"`. The [complete program](../examples/QuickStart.java) prints a definition ID, the byte path, counts before and after editing, a citation count and a selection summary. On the tested Qwen3 0.6B Q8_0 vocabulary the first sentence uses six tokens and the edited text uses eleven. Counts vary with the tokenizer and options.
 
 Pass an independently trusted definition ID as the second argument to require a match. A pin identifies tokenizer rules and tables. Verify model weights and templates separately. Never accept an unexpected pin simply because a new file loads.
 
@@ -93,7 +93,7 @@ int[] ids = t.encode(text, new EncodeOptions(false, true), Set.of("<|im_start|>"
 - Token types are used as given: no spelling is promoted to a control, as GGUF families do. The definition ID records the splitting, normalization and data, so it never equals a named family's ID. Custom definitions use the general encoder (`EncoderPath.REFERENCE`) and are not qualified against llama.cpp.
 - The control-subset overloads of `encode`, `count`, `encodeUtf8` and `countUtf8` recognize only the listed control spellings, longest first, with `parseSpecial` on. Other control spellings stay ordinary text. Listing every control gives the usual result; an unknown spelling is refused. They work with byte-level BPE tokenizers, including loaded files, and refuse SentencePiece, WordPiece and Unigram definitions. Sessions, batches, chunking and streams keep all-or-none parsing.
 
-## BERT model inputs (2.2.0-SNAPSHOT, experimental, unreleased)
+## BERT model inputs (experimental)
 
 For an experimental `tokenizer.json` WordPiece file with the BERT template, such as all-MiniLM-L6-v2's, `modelInputs()` prepares the fixed-width arrays a BERT encoder takes. Encoding is unchanged; the content of each sequence is the unframed `encode`. Settings declared in the file are never applied: pass the length, overflow policy and special-token parsing explicitly.
 
@@ -108,13 +108,18 @@ ModelInputBatch batch = inputs.pairs(List.of("q1", "q2"), List.of("d1", "d2"), o
 int[] ids = batch.inputIds(), mask = batch.attentionMask(), types = batch.tokenTypeIds();  // row-major
 ```
 
-`ModelInputOptions.refusing(n)` fails with `LIMIT_EXCEEDED` instead of truncating. A batch fails as a whole with `ModelInputBatch.Failure`, naming the earliest failing row. See the [compatibility notes](roadmap/BurrToken-BG3-BG5-Model-Inputs.md) for the truncation rule, limits and what has been demonstrated.
+`ModelInputOptions.refusing(n)` fails with `LIMIT_EXCEEDED` instead of truncating. A batch fails as a whole with `ModelInputBatch.Failure`, naming the earliest failing row.
+
+A batch call checks the list sizes before it reads any row, so an oversized list is refused without being copied. It then encodes each row twice, once to check it and once to fill the arrays. Besides the result it holds one reference per row and one row's pieces at a time. A single very long text still needs memory in proportion to its length; nothing cuts it to fit a memory budget.
+
+[`examples/ModelInputsExample.java`](../examples/ModelInputsExample.java) runs these calls: `java -cp burrtoken-2.2.0.jar examples/ModelInputsExample.java tokenizer.json` prints the definition ID to review, and adding the reviewed ID runs the example. See the [compatibility notes](roadmap/BurrToken-BG3-BG5-Model-Inputs.md) for the truncation rule, limits and what has been demonstrated.
 
 ## Upgrade and troubleshoot
 
 | Symptom | Action |
 | --- | --- |
-| Coming from 2.0.0 | Nothing changes. The 2.1.0 additions are new API only. |
+| Coming from 2.1.0 | The 2.2.0 additions are new API only. An experimental Hugging Face WordPiece pin (`burr.hf-wordpiece.v1:…`) fails with `IDENTITY_MISMATCH`: review the `burr.hf-wordpiece.v3:…` identity and re-pin. Other identities are unchanged. To roll back, depend on 2.1.0 and restore the old pin. See the [2.2.0 release notes](roadmap/BurrToken-2.2.0.md#upgrade-and-rollback). |
+| Coming from 2.0.0 | Nothing changes. The 2.1.0 additions are new API only. Then follow the 2.1.0 row. |
 | Coming from 1.0.0 | Keep the Java package. Recompile and handle `TokenizerFailure.Unit.UTF8_INDEX` in exhaustive switches. Earlier Burr clients should follow the [migration notes](../README.md#install). |
 | Ambiguous directory or unsupported file | Supply the exact file and check the [coverage matrix](roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit). Standalone SentencePiece model files and arbitrary normalization pipelines are outside scope. |
 | Experimental vocabulary | Use `Tokenizer.loadExperimental(path, trustedId)` only after confirming the documented layout. Gemma, Mistral, WordPiece and Unigram coverage varies by revision. |

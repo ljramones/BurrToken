@@ -1,5 +1,7 @@
 # BurrToken implementation status
 
+**29 December 2026 · 2.2.0 release candidate (BG6), not published.** One source carries BG1–BG5: the experimental Hugging Face WordPiece route (`burr.hf-wordpiece.v3`) and BERT model inputs, demonstrated for all-MiniLM-L6-v2 only. A model-input batch now checks list sizes before reading any row and holds one row's pieces at a time. Additive API; every other identity is unchanged. See the [2.2.0 release notes](../roadmap/BurrToken-2.2.0.md).
+
 **29 December 2026 · BG3–BG5, local branch `feature/bg3-bg5-model-inputs`, 2.2.0-SNAPSHOT, unreleased.** `Tokenizer.modelInputs()` prepares fixed-width BERT inputs (single sentences, pairs, batches) for experimental `tokenizer.json` WordPiece definitions with the validated BERT template. See the [compatibility notes](../roadmap/BurrToken-BG3-BG5-Model-Inputs.md). Encoding and identities are unchanged.
 
 **28 December 2026 · BG2, local branch `feature/bg2-wordpiece-wp3`, 2.2.0-SNAPSHOT, unreleased.** The experimental JSON WordPiece route follows Hugging Face's `BertNormalizer` and `BertPreTokenizer` with the reference's own Unicode tables (generated `BertTables`), under the new schema `burr.hf-wordpiece.v3`. See the [compatibility notes](../roadmap/BurrToken-BG2-WordPiece.md). GGUF WordPiece and all other identities are unchanged.

@@ -2,6 +2,8 @@
 
 **29 December 2026 · local branch `feature/bg3-bg5-model-inputs`, version 2.2.0-SNAPSHOT, not released.** BG3–BG5 add optional model-input preparation to [T5-WP](BurrToken-Roadmap.md#t5-wp--minilm-wordpiece-proposed-planning-target-220): WP4 for single sentences, plus sentence pairs and rectangular batches, which BG0 listed as follow-ups. Like the JSON WordPiece route it serves, the feature is experimental. Nothing here is a release or a consumer migration.
 
+**BG6 update, 29 December 2026.** These notes are part of the 2.2.0 release candidate. BG6 bounded the memory a batch call uses ([batches](#rules)) and ran the Transformers cross-check; see the [2.2.0 release notes](BurrToken-2.2.0.md). The qualification below is BG5's, on its own bytes.
+
 ## What is new
 
 `Tokenizer.modelInputs()` returns a `ModelInputs` for an experimental `tokenizer.json` WordPiece definition whose `post_processor` is the validated BERT template. Every other tokenizer refuses with `UNSUPPORTED_RULE`.
@@ -60,9 +62,11 @@ boolean cut = batch.truncated(2);
 **Absent and empty B.** An empty second sequence is not an absent one. `pair(a, "")` gives `[CLS] A [SEP] [SEP]`, with type 1 on the last `[SEP]`.
 
 **Batches.**
-1. The size is checked first: `rows × length` may not exceed 16,777,216 positions.
-2. Every row is encoded and checked, in order.
-3. Only then are the result arrays allocated.
+1. Sizes are checked first, before any row is read or copied: pair lists must have the same size, and `rows × length` may not exceed 16,777,216 positions.
+2. Every row is encoded and checked, in order. Nothing is kept.
+3. Only then are the result arrays allocated, and each row is encoded again to fill them.
+
+**Batch memory (BG6).** Besides the result (three `int` arrays of `rows × length`, plus a length and a flag per row), a call holds one reference per row for each list and the pieces of one row, or one pair, at a time. A list that changes size during the call fails with `ConcurrentModificationException`. A single text's pieces still need memory in proportion to its length: there is no text-length limit, and content is never cut to fit a memory budget. In BG5, a call kept every row's untruncated pieces until the end.
 
 The first failing row fails the whole call with `ModelInputBatch.Failure`, which carries the row and the underlying code. No partial result is returned. An empty list gives an empty batch.
 
@@ -71,7 +75,7 @@ The first failing row fails the whole call with `ModelInputBatch.Failure`, which
 | Input | Failure |
 | --- | --- |
 | Null text, list, row or options | `NullPointerException` naming it |
-| Pair lists of different sizes | `INCOMPATIBLE_OPTIONS` |
+| Pair lists of different sizes | `INCOMPATIBLE_OPTIONS`, before any row is read |
 | Malformed UTF-16 | `MALFORMED_INPUT`, as for `encode` |
 
 The validated template kind (none, single only, or single and pair) is kept in the definition but outside the identity. It is validated to be exactly BERT's, so it decides only whether model inputs are available, never an ID. A file without a `post_processor` gets no model inputs, because the reference adds nothing to such a file either.
@@ -81,7 +85,7 @@ The validated template kind (none, single only, or single and pair) is kept in t
 The evidence covers one profile:
 - `sentence-transformers/all-MiniLM-L6-v2` at revision `1110a243…`, with the unchanged `tokenizer.json` (SHA-256 `be50c362…`) and its derived copy;
 - small synthetic fixtures;
-- the oracle Hugging Face tokenizers 0.23.3, with Transformers 5.27.1 as a cross-check.
+- the oracle Hugging Face tokenizers 0.23.3. Transformers 5.27.1, which uses the same tokenizers backend, was run as a cross-check in BG6, not in BG5.
 
 It does not show support for:
 - other BERT vocabularies, cased models, other normalizer settings or other templates. Those are refused, or untested if they load;
@@ -89,7 +93,7 @@ It does not show support for:
 - dynamic or multiple-of padding, or batches mixing singles and pairs;
 - offsets, tensors, dtypes or model execution.
 
-## Versioned capability matrix (2.2.0-SNAPSHOT, this branch)
+## Versioned capability matrix (2.2.0)
 
 | Definition and route | Encode IDs | Model inputs | Status | Evidence | First unsupported step |
 | --- | --- | --- | --- | --- | --- |
@@ -97,6 +101,8 @@ It does not show support for:
 | Other `tokenizer.json` WordPiece passing validation | As MiniLM's route; not qualified per vocabulary | Available if the BERT template is declared; not qualified | Experimental, implementation-only | Synthetic fixtures | Per-model qualification |
 | GGUF WordPiece (mxbai, nomic) | llama.cpp b13368 parity (`burr.bert-wordpiece.v1`) | Refused (`UNSUPPORTED_RULE`) | Experimental opt-in, unchanged | GGUF replays | No validated template in GGUF |
 | Byte-level BPE, SentencePiece, Unigram, Gemma | Unchanged from 2.1.0 | Refused | Unchanged | 2.1.0 record, regression replays | Not BERT |
+
+Rows 1 and 2 are new in 2.2.0; 2.1.0 refused the publisher's MiniLM file and had no model inputs.
 
 ## Migration
 

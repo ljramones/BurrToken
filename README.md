@@ -1,10 +1,10 @@
 # BurrToken
 
-BurrToken **2.1.0** is a Java 25 library for encoding, decoding and counting tokens locally. Load a trusted tokenizer, check how much text fits and assemble evidence with source citations. The runtime uses only the JDK. You supply the vocabulary. No model inference or network service is required.
+BurrToken **2.2.0** is a Java 25 library for encoding, decoding and counting tokens locally. Load a trusted tokenizer, check how much text fits and assemble evidence with source citations. The runtime uses only the JDK. You supply the vocabulary. No model inference or network service is required.
 
-[Install](#install) · [User guide](docs/User-Guide.md) · [Runnable Java example](examples/QuickStart.java) · [Tokenizer coverage](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit) · [Historical measurements](#speed)
+[Install](#install) · [User guide](docs/User-Guide.md) · [Runnable Java example](examples/QuickStart.java) · [2.2.0 release notes](docs/roadmap/BurrToken-2.2.0.md) · [Tokenizer coverage](docs/roadmap/BurrToken-2.0.0.md#tokenizer-coverage-audit) · [Historical measurements](#speed)
 
-Version 2.1.0 adds [custom byte-level BPE definitions](docs/User-Guide.md#custom-definitions-and-control-subsets): no splitting, an application-supplied expression or a named family's rules, with optional Unicode normalization. It also adds encoding that recognizes only chosen control spellings. Version 2.0.0 added strict UTF-8 input, file loading, incremental edits, document processing and evidence planning over the published 1.0.0 API. Performance comparisons for 2.0.0 and 2.1.0 are pending. Earlier timings below apply only to the specified older builds.
+Version 2.2.0 adds two experimental features, demonstrated only for all-MiniLM-L6-v2: loading the publisher's Hugging Face WordPiece `tokenizer.json` with the reference's normalization, and [fixed-width BERT model inputs](docs/User-Guide.md#bert-model-inputs-experimental) for single sentences, pairs and batches. Version 2.1.0 added [custom byte-level BPE definitions](docs/User-Guide.md#custom-definitions-and-control-subsets): no splitting, an application-supplied expression or a named family's rules, with optional Unicode normalization. It also added encoding that recognizes only chosen control spellings. Version 2.0.0 added strict UTF-8 input, file loading, incremental edits, document processing and evidence planning over the published 1.0.0 API. Performance comparisons for 2.0.0, 2.1.0 and 2.2.0 are pending. Earlier timings below apply only to the specified older builds.
 
 ## How BurrToken works
 
@@ -94,26 +94,26 @@ the [prior-art survey](docs/research/Burr-Tokenization-Prior-Art.md).
 
 ## Install
 
-Use JDK 25. Download the Maven archive and checksum file from [GitHub Releases](https://github.com/ljramones/BurrToken/releases/tag/v2.1.0). The distribution is outside Maven Central. With GitHub CLI and Maven, run in an empty directory.
+Use JDK 25. Download the Maven archive and checksum file from [GitHub Releases](https://github.com/ljramones/BurrToken/releases/tag/v2.2.0). The distribution is outside Maven Central. With GitHub CLI and Maven, run in an empty directory.
 
 ```sh
-gh release download v2.1.0 --repo ljramones/BurrToken -p burrtoken-2.1.0-maven.zip -p SHA256SUMS
-grep '  burrtoken-2.1.0-maven.zip$' SHA256SUMS | shasum -a 256 -c - &&
-  unzip burrtoken-2.1.0-maven.zip
+gh release download v2.2.0 --repo ljramones/BurrToken -p burrtoken-2.2.0-maven.zip -p SHA256SUMS
+grep '  burrtoken-2.2.0-maven.zip$' SHA256SUMS | shasum -a 256 -c - &&
+  unzip burrtoken-2.2.0-maven.zip
 ```
 
 After successful verification, install the runtime locally.
 
 ```sh
-(cd burrtoken-2.1.0/repository/org/dynamisengine/burrtoken/2.1.0 &&
-  mvn install:install-file -Dfile=burrtoken-2.1.0.jar -DpomFile=burrtoken-2.1.0.pom)
+(cd burrtoken-2.2.0/repository/org/dynamisengine/burrtoken/2.2.0 &&
+  mvn install:install-file -Dfile=burrtoken-2.2.0.jar -DpomFile=burrtoken-2.2.0.pom)
 ```
 
 ```xml
 <dependency>
     <groupId>org.dynamisengine</groupId>
     <artifactId>burrtoken</artifactId>
-    <version>2.1.0</version>
+    <version>2.2.0</version>
 </dependency>
 ```
 
@@ -122,6 +122,8 @@ From 1.0.0 the Java package and module name are `org.dynamisengine.burrtoken`, a
 When upgrading from 1.0.0, check handling of the new `UTF8_INDEX` failure unit. An exhaustive `switch` over `TokenizerFailure.Unit` with no `default` branch no longer compiles against 2.0.0, and a copy compiled against 1.0.0 throws `MatchException` if a byte failure reaches it. Give such a switch a `default` branch.
 
 Version 2.1.0 only adds API: `TokenizerDefinition.customBpe`, `Splitting`, and `encode`, `count`, `encodeUtf8` and `countUtf8` overloads that take a set of control spellings. Existing definitions keep their identities and IDs, and 2.0.0 code runs unchanged.
+
+Version 2.2.0 only adds API: `Tokenizer.modelInputs()`, `Tokenizer.provenance()` and the types `ModelInputs`, `ModelInput`, `ModelInputBatch` and `ModelInputOptions`. Every GGUF, BPE, SentencePiece, Unigram and Gemma definition keeps its identity, IDs and counts. One experimental identity changes on purpose: Hugging Face `tokenizer.json` WordPiece definitions move from `burr.hf-wordpiece.v1` to `burr.hf-wordpiece.v3`, and a stored v1 pin fails with `IDENTITY_MISMATCH`. Review the new identity and re-pin it, as the [2.2.0 release notes](docs/roadmap/BurrToken-2.2.0.md#upgrade-and-rollback) describe. To roll back, depend on 2.1.0 again and restore the v1 pin.
 
 ## UTF-8 input
 
@@ -134,7 +136,7 @@ Version 2.1.0 only adds API: `TokenizerDefinition.customBpe`, `Splitting`, and `
 
 ## Build and verify
 
-Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-2.1.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
+Run `./mvnw clean verify` with JDK 25 to build the runtime and run the JUnit 5 tests. Once Maven has cached the build dependencies, `./mvnw -o clean verify` repeats the build offline. The build produces `target/burrtoken-2.2.0.jar`. Java sources use four spaces and tests use names such as `TokenizerTest.java` under `src/test/java/`. The build has no configured formatter.
 
 The application supplies a trusted tokenizer file or definition. BurrToken encodes text, decodes bytes and streams committed IDs. See the [Java API and usage example](qualification/scalar/README.md), [implementation status](docs/implementation/STATUS.md), [1.1.0 release evidence](qualification/releases/1.1.0/README.md), [1.0.0 release evidence](qualification/releases/1.0.0/README.md), [0.2.0 release evidence](qualification/releases/0.2.0/README.md), [0.1.0 release evidence](qualification/releases/0.1.0/README.md) and [portable conformance suite](qualification/conformance/README.md).
 
@@ -157,16 +159,17 @@ reference encoder.
 Some vocabularies, such as SmolLM2's, have no token for a few bytes. Text containing one is refused, so training data
 never loses text unnoticed; `EncodeOptions.skipMissingBytes` drops such bytes instead, as llama.cpp does.
 
-See the [user guide](docs/User-Guide.md) for experimental SentencePiece and additional BPE profiles.
+See the [user guide](docs/User-Guide.md) for experimental SentencePiece and additional BPE profiles, and for the experimental Hugging Face WordPiece route and BERT model inputs, which 2.2.0 demonstrates for all-MiniLM-L6-v2 only.
 How each family was checked: [qualification/profiles](qualification/profiles/README.md).
 
 ## Release and consumer status
 
-**23 December 2026.** Publishing a release, verifying its download, testing a consumer's adapter and the consumer accepting it are separate steps. This table shows which have happened.
+**29 December 2026.** Publishing a release, verifying its download, testing a consumer's adapter and the consumer accepting it are separate steps. This table shows which have happened.
 
 | Version | Published | Download verified | Consumer adapter tests | Consumer acceptance |
 | --- | --- | --- | --- | --- |
 | Burr 0.1.0 | Yes, 18 December ([v0.1.0](https://github.com/ljramones/BurrToken/releases/tag/v0.1.0)) | Yes, byte-identical to the qualified staging | ExpressoInference: Gates A–E passed on the staged bytes, 16 December, including all four live captures | EI 0.4.0 approved it on conditions, two of which are not yet recorded as met. EI 0.4.0 is not yet published |
+| BurrToken 2.2.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.2.0) | See the release checksums | [Qualification record](qualification/releases/2.2.0/README.md) | Separate per consumer |
 | BurrToken 2.1.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.1.0) | See the release checksums | [Qualification record](qualification/releases/2.1.0/README.md) | Separate per consumer |
 | BurrToken 2.0.0 | [GitHub release](https://github.com/ljramones/BurrToken/releases/tag/v2.0.0) | See the release checksums | See release notes | Separate per consumer |
 | BurrToken 1.1.0 | Staged locally | [Qualification record](qualification/releases/1.1.0/README.md) | See record | Separate per consumer |

@@ -1,5 +1,7 @@
 # BurrToken roadmap
 
+**29 December 2026 · [BurrToken 2.2.0 release candidate](BurrToken-2.2.0.md) (BG6).** BG6 merges BG1–BG5 into one 2.2.0 source, bounds the memory a model-input batch uses, binds BG2's scan claims to its pinned manifest and qualifies the release artifacts. Nothing is published; publication needs separate authorization. WP5 (release qualification) is done by BG6, pending review.
+
 **29 December 2026 · [BG3–BG5 BERT model inputs](BurrToken-BG3-BG5-Model-Inputs.md).** WP4 is implemented on the local branch `feature/bg3-bg5-model-inputs` at 2.2.0-SNAPSHOT, which is not released, together with sentence pairs and rectangular batches. `Tokenizer.modelInputs()` returns fixed-width IDs, attention masks, token type IDs, lengths and truncation flags for the experimental MiniLM `tokenizer.json` route, matching Hugging Face tokenizers 0.23.3 exactly, longest-first ties included. Encoding, counts and identities are unchanged.
 
 **28 December 2026 · [BG2 WordPiece Unicode parity and special tokens](BurrToken-BG2-WordPiece.md).** WP3 is implemented on the local branch `feature/bg2-wordpiece-wp3` at version 2.2.0-SNAPSHOT, which is not released. The experimental JSON WordPiece route now follows Hugging Face's `BertNormalizer` stage by stage, with the reference's own Unicode tables, under the new schema `burr.hf-wordpiece.v3`. It matches the publisher's library on all 3,209 frozen inputs, on every Unicode scalar and on 43,345 further cases. GGUF WordPiece and every other route are unchanged. WP4 and WP5 remain open.
@@ -41,7 +43,7 @@ Status as of 18 December 2026. "Local" means a branch that has not been pushed.
 | 5b-2 · Chat rendering | EI | EI Phase 5 | EI keeps chat rendering | EI roadmap |
 | T4 · One NNJava workload | Burr and NNJava | T3 and a named NNJava training workload | Not started. NNJava does not use BurrToken yet, and nothing is qualified | None |
 | T5 · More profiles | Burr, with each requesting consumer | A consumer's request and an independent oracle | Released in 1.0.0, 19 December: GPT-2, SmolLM2, Qwen3 and gpt-oss | [T5 below](#t5--more-profiles) |
-| T5-WP · MiniLM WordPiece | Burr, with DynamisNPU EX-2 as the requesting consumer | T5's rule, EX-2's frozen corpus and an independent oracle | Proposed 28 December by BG0. WP1 and WP2 implemented on a local branch by [BG1](BurrToken-BG1-WordPiece.md), WP3 by [BG2](BurrToken-BG2-WordPiece.md), WP4 with pairs and batches by [BG3–BG5](BurrToken-BG3-BG5-Model-Inputs.md), not released. WP5 (release qualification) open. Planning target 2.2.0 | [T5-WP below](#t5-wp--minilm-wordpiece-proposed-planning-target-220) |
+| T5-WP · MiniLM WordPiece | Burr, with DynamisNPU EX-2 as the requesting consumer | T5's rule, EX-2's frozen corpus and an independent oracle | Proposed 28 December by BG0. WP1 and WP2 implemented on a local branch by [BG1](BurrToken-BG1-WordPiece.md), WP3 by [BG2](BurrToken-BG2-WordPiece.md), WP4 with pairs and batches by [BG3–BG5](BurrToken-BG3-BG5-Model-Inputs.md). WP5 (release qualification) by [BG6](BurrToken-2.2.0.md), not published. Release candidate 2.2.0 | [T5-WP below](#t5-wp--minilm-wordpiece-proposed-planning-target-220) |
 | T6 · Incremental encoding | Burr and EI | EI Phase 7 and qualified full encoding | Waiting for EI Phase 7 | None |
 | T7 · Measured speed work | Burr and EI | EI Phase 7b, after T6 | Waiting for EI Phase 7b. T7.1 not measured. Speed work already delivered in 0.2.0 is recorded separately below | [Delivered in 0.2.0](#delivered-in-020-separately-from-t7) |
 | T8 · Native compilation and distribution | Burr | A verified release | Started 18 December as development work (branch `feature/native`). Nothing native is released | [T8 below](#t8--native-compilation-and-distribution) |
@@ -69,7 +71,7 @@ The order of dependencies is unchanged:
 | BurrToken 1.x | Qwen3 on the fast path, larger vocabularies; then SentencePiece (Gemma 3, Mistral) | Planned | EI Phase 6, then 10 |
 | BurrToken 2.0.0 | Strict UTF-8 input, file loading, document operations and evidence planning. Experimental GGUF and JSON profiles, including WordPiece | GitHub release v2.0.0, tag on `5f89191`, recorded 23 December at `cb3c586` | An unmerged NNJava branch |
 | BurrToken 2.1.0 | `customBpe` and control subsets | GitHub release v2.1.0, published 24 December. Source `255c62f`, record `f1d6f2c` | Qualified against NNJava's frozen encoder record. No consumer pins it yet |
-| BurrToken 2.2.0 (planning target) | [T5-WP](#t5-wp--minilm-wordpiece-proposed-planning-target-220): MiniLM WordPiece | Proposed by BG0 on 28 December. WP1–WP4, pairs and batches on local branches (BG1–BG5); 2.2.0-SNAPSHOT. No release commitment | DynamisNPU EX-2; LiteraryNLP possibly |
+| BurrToken 2.2.0 (release candidate) | [T5-WP](#t5-wp--minilm-wordpiece-proposed-planning-target-220): MiniLM WordPiece | Proposed by BG0 on 28 December. WP1–WP4, pairs and batches (BG1–BG5); release candidate qualified by BG6 on 29 December ([notes](BurrToken-2.2.0.md)). Not published | DynamisNPU EX-2; LiteraryNLP possibly |
 
 **BG0 note, 28 December 2026.** The 1.x row and the T5 line "0.5.0 adds a separate SentencePiece encoder" predate 2.0.0, which shipped experimental SentencePiece GGUF pins. 1.1.0 was never published, but LiteraryNLP and Tomoe pin its staged JAR. These rows are left as written.
 
@@ -113,6 +115,8 @@ A profile is added only when a consumer needs it, and it is qualified against it
 
 BG0 proposed this on 28 December 2026; the [audit](BurrToken-BG0-Coverage-Audit.md) holds the evidence. It follows T5's rule.
 
+**BG6 status, 29 December 2026.** BG1–BG5 and main's checkpoint policy are merged into one 2.2.0 source. Batch preparation now checks list sizes before reading any row and keeps one row's pieces at a time. The [2.2.0 release notes](BurrToken-2.2.0.md) give the changes since 2.1.0, the migration, the scope and the open questions. The qualification record is kept apart from the source. Publication needs separate authorization.
+
 **BG3–BG5 status, 29 December 2026.** WP4 is implemented on a local branch at 2.2.0-SNAPSHOT and is not released, with sentence pairs and rectangular batches added by the overnight commission. The [compatibility notes](BurrToken-BG3-BG5-Model-Inputs.md) describe the API, the longest-first rule, limits, the versioned capability matrix for this branch, and what is demonstrated for MiniLM as opposed to general WordPiece support. The definition now keeps the validated template, outside the identity. EX-2 keeps its local tokenizer.
 
 **BG2 status, 28 December 2026.** WP3 is implemented on a local branch at 2.2.0-SNAPSHOT and is not released. The [compatibility notes](BurrToken-BG2-WordPiece.md) give the reference's Unicode tables and their generator, the v3 identity and the migration from v2. The candidate (source `221ccae`) matched the publisher's library on 3,209/3,209 frozen inputs with both files, on all 2,224,128 scan lines, and on 43,345 held-out, diagnostic, special-token and canonical-ordering cases. The regressions also passed: GGUF, native and synthetic JSON. Only the JSON WordPiece identity changed. EX-2 keeps its local tokenizer.
@@ -122,7 +126,7 @@ BG0 proposed this on 28 December 2026; the [audit](BurrToken-BG0-Coverage-Audit.
 - **Requesting consumer:** DynamisNPU EX-2. LiteraryNLP has its own, separate implementation of the same pipeline.
 - **First supported profile:** `sentence-transformers/all-MiniLM-L6-v2` at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `tokenizer.json` SHA-256 `be50c362…`. General configurable BERT support is a separate, later decision.
 - **Oracle:** Hugging Face `tokenizers` 0.23.3 and Transformers 5.27.1, run on the unchanged file. EX-2's Java tokenizer is a control, not the oracle.
-- **Version:** "2.2.0" is a planning target. No existing milestone or version uses that number.
+- **Version:** 2.2.0, a release candidate qualified by BG6 and not published.
 
 | Milestone | Depends on | Scope and exclusions | Regression obligations | Pass criteria | Promotion evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -165,7 +169,7 @@ Consumers keep the rest:
 - Each row gives its status, its evidence and its first unsupported step. The statuses are exact ID parity, count-only, decoding, offsets, experimental opt-in, implementation-only, historical, unsupported, unknown and out-of-scope.
 - Link the table from the README and from each release's notes.
 - Start from the [2.0.0 coverage table](BurrToken-2.0.0.md#tokenizer-coverage-audit) and add the statuses from the [BG0 matrix](BurrToken-BG0-Coverage-Audit.md#3-broader-gaps-bg03).
-- A first matrix for 2.2.0-SNAPSHOT, covering the WordPiece routes and model inputs, is in the [BG3–BG5 notes](BurrToken-BG3-BG5-Model-Inputs.md#versioned-capability-matrix-220-snapshot-this-branch).
+- The first matrix, for 2.2.0, covering the WordPiece routes and model inputs, is in the [BG3–BG5 notes](BurrToken-BG3-BG5-Model-Inputs.md#versioned-capability-matrix-220).
 
 This page does not change the README.
 
