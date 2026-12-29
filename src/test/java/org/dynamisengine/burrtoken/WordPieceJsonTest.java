@@ -26,6 +26,8 @@ class WordPieceJsonTest {
     private static final EncodeOptions LITERAL = new EncodeOptions(false, false);
     /** The released 2.1.0 identity of the fixture with null truncation and padding. Its rules no longer apply. */
     private static final String V1_PIN = "burr.hf-wordpiece.v1:04eb61f605263a67f1f00e3ef133d7ff4c2f9269f4751396e935dd2ee6a6ee30";
+    /** BG1's identity of the same fixture (763cd21 and the 2.2.0-SNAPSHOT version commit e5796bb). Superseded by v3. */
+    private static final String V2_PIN = "burr.hf-wordpiece.v2:bbb2a05dc5aecb3b7642a9cbde7a36bdd1d93197e47f47bf7d1fedb22078af1a";
     private static final String TRUNCATION = """
             {"max_length":8,"strategy":"LongestFirst","stride":0}""";
     private static final String PADDING = """
@@ -82,7 +84,7 @@ class WordPieceJsonTest {
         var publisher = Tokenizer.loadExperimental(write("publisher.json", fixture(declared(TRUNCATION, PADDING))));
         var nulled = Tokenizer.loadExperimental(write("nulled.json", fixture(declared("null", "null"))));
         var absent = Tokenizer.loadExperimental(write("absent.json", fixture("")));
-        assertTrue(publisher.definitionId().startsWith("burr.hf-wordpiece.v2:"));
+        assertTrue(publisher.definitionId().startsWith("burr.hf-wordpiece.v3:"));
         for (var t : List.of(nulled, absent)) assertEquals(publisher.definitionId(), t.definitionId());
 
         var source = publisher.provenance().orElseThrow();
@@ -241,10 +243,16 @@ class WordPieceJsonTest {
         for (var file : List.of(fixture(declared(TRUNCATION, PADDING)), fixture(declared("null", "null")))) {
             var path = write("tokenizer.json", file);
             var current = Tokenizer.loadExperimental(path);
-            assertTrue(current.definitionId().startsWith("burr.hf-wordpiece.v2:"));
-            assertNotEquals(V1_PIN.substring(V1_PIN.indexOf(':')), current.definitionId().substring(current.definitionId().indexOf(':')));
-            var failure = assertThrows(InvalidArgument.class, () -> Tokenizer.loadExperimental(path, V1_PIN));
-            assertEquals(TokenizerFailure.Code.IDENTITY_MISMATCH, failure.code());
+            assertTrue(current.definitionId().startsWith("burr.hf-wordpiece.v3:"));
+            for (String pin : List.of(V1_PIN, V2_PIN)) {
+                assertNotEquals(pin.substring(pin.indexOf(':')), current.definitionId().substring(current.definitionId().indexOf(':')));
+                var failure = assertThrows(InvalidArgument.class, () -> Tokenizer.loadExperimental(path, pin));
+                assertEquals(TokenizerFailure.Code.IDENTITY_MISMATCH, failure.code());
+                // The digest alone, under the current schema, is refused too.
+                String digestOnly = "burr.hf-wordpiece.v3" + pin.substring(pin.indexOf(':'));
+                assertEquals(TokenizerFailure.Code.IDENTITY_MISMATCH, assertThrows(InvalidArgument.class,
+                        () -> Tokenizer.loadExperimental(path, digestOnly)).code());
+            }
             assertEquals(current.definitionId(), Tokenizer.loadExperimental(path, current.definitionId()).definitionId());
         }
     }
@@ -254,7 +262,10 @@ class WordPieceJsonTest {
         var t = Tokenizer.prepare(TokenizerDefinition.experimentalWordPiece(
                 new String[]{"[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "▁ab", "▁cd", "cd"},
                 new int[]{3, 3, 3, 3, 3, 1, 1, 1}, 2, 3, 1, 0));
-        assertTrue(t.definitionId().startsWith(TokenizerDefinition.WORDPIECE_SCHEMA + ":"));
+        // BG2 leaves the GGUF route and its identity exactly as BG1 had them.
+        assertEquals(TokenizerDefinition.WORDPIECE_SCHEMA + ":65fa938b578d259e7a028d57d6ed5f9f74225cfcb54ace23f9c604d4e6ce2223",
+                t.definitionId());
+        assertArrayEquals(new int[]{5, 6}, t.encode("ab▁cd", UNFRAMED));
         for (String text : List.of("ab\u000bcd", "ab\u000ccd", "ab\u0085cd", "ab\tcd"))
             assertArrayEquals(new int[]{5, 6}, t.encode(text, UNFRAMED), text);
         assertArrayEquals(new int[]{5, 7}, t.encode("ab\u0000cd", UNFRAMED));

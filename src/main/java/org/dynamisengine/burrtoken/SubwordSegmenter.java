@@ -120,6 +120,11 @@ final class SubwordSegmenter {
     }
 
     private void wordPiece(String text, SentencePieceEncoder.Output out) {
+        if (json) {
+            jsonWordPiece(text, out);
+            return;
+        }
+        // GGUF: llama.cpp's order, where U+000B, U+000C and U+0085 separate words.
         var word = new StringBuilder();
         for (int i = 0; i < text.length();) {
             int cp = text.codePointAt(i);
@@ -132,10 +137,6 @@ final class SubwordSegmenter {
             int category = cp < 128 ? CharacterTable.OTHER : CharacterTable.of(cp);
             boolean removed = cp == 0xfffd || type == Character.PRIVATE_USE || type == Character.CONTROL
                     || type == Character.FORMAT || category == CharacterTable.MARK;
-            // tokenizer.json (burr.hf-wordpiece.v2): BertNormalizer deletes controls before it maps whitespace, so
-            // only tab, LF and CR survive as separators. GGUF keeps llama.cpp's order, where U+000B, U+000C and U+0085
-            // separate words.
-            if (json && removed && cp != '\t' && cp != '\n' && cp != '\r') continue;
             if (cp == 32 || category == CharacterTable.SPACE || (cp >= 9 && cp <= 13)) {
                 emitWord(word, out);
             } else if (removed) {
@@ -146,6 +147,27 @@ final class SubwordSegmenter {
                 emitWord(word, out);
             } else {
                 word.appendCodePoint(Character.toLowerCase(cp));
+            }
+        }
+        emitWord(word, out);
+    }
+
+    /**
+     * tokenizer.json (burr.hf-wordpiece.v3): BertNormalizer, then BertPreTokenizer's whitespace split and punctuation
+     * isolation, in the reference's order and with its Unicode data.
+     */
+    private void jsonWordPiece(String text, SentencePieceEncoder.Output out) {
+        var word = new StringBuilder();
+        for (int cp : BertNormalizer.normalize(text)) {
+            int kind = BertNormalizer.kind(cp);
+            if (kind == BertTables.SPACE) {
+                emitWord(word, out);
+            } else if (kind == BertTables.PUNCTUATION) {
+                emitWord(word, out);
+                word.appendCodePoint(cp);
+                emitWord(word, out);
+            } else {
+                word.appendCodePoint(cp);
             }
         }
         emitWord(word, out);
@@ -173,8 +195,11 @@ final class SubwordSegmenter {
         int mark = out.size;
         for (int start = 0; start < word.length();) {
             Node node = start == 0 ? root.get('▁') : root;
+            // tokenizer.json: word-start pieces are stored behind U+2581, which no JSON token contains, so a
+            // continuation never begins with it.
+            if (json && start > 0 && word.charAt(start) == '▁') node = null;
             int id = -1, end = start;
-            for (int j = start; j < word.length(); j++) {
+            for (int j = start; node != null && j < word.length(); j++) {
                 node = node.get(word.charAt(j));
                 if (node == null) break;
                 if (node.id >= 0) {

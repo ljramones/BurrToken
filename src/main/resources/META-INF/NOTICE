@@ -13,3 +13,11 @@ MIT). It contains none of their code.
 The separate conformance bundle includes synthetic case generation and native
 comparison sources from the same ExpressoInference revision under Apache 2.0.
 Its portable expected hashes derive from vocabulary-only llama.cpp comparisons.
+
+The tokenizer.json WordPiece tables (BertTables) were generated from Unicode
+Character Database data (Unicode License V3, see the adjacent licenses
+directory) as packaged in the Rust crates unicode_categories 0.1.1 (Copyright
+2015 The unicode-categories Developers) and unicode-normalization-alignments
+0.1.12 (Copyright 2015 The Rust Project Developers), both used under the
+Apache License 2.0, and from Unicode 17.0.0 lowercase mappings. They contain
+no code from those crates.

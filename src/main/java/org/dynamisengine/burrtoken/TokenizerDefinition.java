@@ -304,8 +304,9 @@ public final class TokenizerDefinition {
     Profile profile() { return profile; }
     String schema() {
         if (jsonSubword && gemma4()) return "burr.hf-gemma-bpe.v1";
-        // v2: controls are deleted before whitespace is mapped (BG1 WP2). v1 identities and pins do not carry over.
-        if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v2" : "burr.hf-unigram.v1";
+        // v3: BertNormalizer and BertPreTokenizer follow the reference's stage order and Unicode data (BG2 WP3), and the
+        // identity covers those tables. v1 and v2 identities and pins do not carry over.
+        if (jsonSubword) return wordPiece() ? "burr.hf-wordpiece.v3" : "burr.hf-unigram.v1";
         if (wordPiece()) return WORDPIECE_SCHEMA;
         if (unigram()) return UNIGRAM_SCHEMA;
         if (phi3) return "burr.phi3-spm.v1";
@@ -326,7 +327,11 @@ public final class TokenizerDefinition {
                     out.writeInt(bos);
                     out.writeInt(eos);
                     if (unknown >= 0) out.writeInt(unknown);
-                    if (wordPiece()) writeText(out, CharacterTable.runs());
+                    if (wordPiece() && jsonSubword) {
+                        for (String table : BertNormalizer.tables()) writeText(out, table);
+                    } else if (wordPiece()) {
+                        writeText(out, CharacterTable.runs());
+                    }
                     out.writeBoolean(addSpacePrefix());
                     out.writeInt(stops.length);
                     for (int id : stops) out.writeInt(id);

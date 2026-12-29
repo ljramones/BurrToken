@@ -7,6 +7,7 @@ families in `Profile.GENERAL`. These tools check it against that build.
 |---|---|
 | `flags.cpp` | Prints llama.cpp's class for every code point, as runs. |
 | `character_table.py` | Turns that into `CharacterTable.java`. Rerun it only when the pinned llama.cpp changes. |
+| `bert_tables.py` | Writes `BertTables.java`, the tokenizer.json WordPiece data (`burr.hf-wordpiece.v3`). It reads the two Rust crate archives that Hugging Face tokenizers links, each checked against its crates.io checksum, and the lowercase mappings of Python's `unicodedata` 17.0.0 (CPython 3.15). It checks every table before writing. Regeneration is byte-identical. |
 | `corpus.py` | Builds the texts: 300 development documents (the warm set, never scored), the 124 conformance cases, and 4,000 generated strings that mix scripts, digits, spaces, controls and special-token names (seed 20261217). |
 | `any.cpp` | llama.cpp oracle: one line of IDs per text, for a vocabulary-only GGUF, with special parsing on or off. |
 | `dec.cpp` | llama.cpp oracle: the text of each line of IDs, with special rendering on or off. |
