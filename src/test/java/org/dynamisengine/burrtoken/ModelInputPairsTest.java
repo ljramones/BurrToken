@@ -287,6 +287,106 @@ class ModelInputPairsTest {
         assertEquals(0, first.row());
     }
 
+    /** A list that reports a size and fails if anything reads, iterates or copies its elements. */
+    static final class SizeOnlyList extends java.util.AbstractList<String> {
+        private final int size;
+        SizeOnlyList(int size) { this.size = size; }
+        private static AssertionError touched() { return new AssertionError("list elements were read"); }
+        @Override public int size() { return size; }
+        @Override public String get(int index) { throw touched(); }
+        @Override public java.util.Iterator<String> iterator() { throw touched(); }
+        @Override public java.util.ListIterator<String> listIterator() { throw touched(); }
+        @Override public java.util.ListIterator<String> listIterator(int index) { throw touched(); }
+        @Override public Object[] toArray() { throw touched(); }
+        @Override public <T> T[] toArray(T[] a) { throw touched(); }
+        @Override public <T> T[] toArray(java.util.function.IntFunction<T[]> generator) { throw touched(); }
+        @Override public java.util.Spliterator<String> spliterator() { throw touched(); }
+        @Override public java.util.stream.Stream<String> stream() { throw touched(); }
+        @Override public void forEach(java.util.function.Consumer<? super String> action) { throw touched(); }
+    }
+
+    @Test void oversizedListsAreRefusedFromTheirSizeAlone() throws IOException {
+        ModelInputs inputs = load(template(PAIR)).modelInputs();
+        var options = ModelInputOptions.truncating(128);
+        int justOver = ModelInputs.MAX_BATCH_POSITIONS / 128 + 1;
+        for (int size : new int[]{justOver, Integer.MAX_VALUE}) {
+            var singles = assertThrows(IllegalArgumentException.class, () -> inputs.singles(new SizeOnlyList(size), options));
+            assertEquals(TokenizerFailure.Code.LIMIT_EXCEEDED, ((TokenizerFailure) singles).code());
+            assertFalse(singles instanceof ModelInputBatch.Failure);
+            var pairs = assertThrows(IllegalArgumentException.class,
+                    () -> inputs.pairs(new SizeOnlyList(size), new SizeOnlyList(size), options));
+            assertEquals(TokenizerFailure.Code.LIMIT_EXCEEDED, ((TokenizerFailure) pairs).code());
+        }
+        // Mismatched sizes are refused before either list is read, whatever their sizes.
+        for (int[] sizes : new int[][]{{3, 4}, {5, Integer.MAX_VALUE}, {Integer.MAX_VALUE, 5}}) {
+            var mismatch = assertThrows(IllegalArgumentException.class,
+                    () -> inputs.pairs(new SizeOnlyList(sizes[0]), new SizeOnlyList(sizes[1]), options));
+            assertEquals(TokenizerFailure.Code.INCOMPATIBLE_OPTIONS, ((TokenizerFailure) mismatch).code());
+            assertTrue(mismatch.getMessage().contains(sizes[0] + " and " + sizes[1]), mismatch.getMessage());
+        }
+        // Below the frame, the length is refused before the list's size is used.
+        var tooShort = assertThrows(IllegalArgumentException.class,
+                () -> inputs.singles(new SizeOnlyList(Integer.MAX_VALUE), ModelInputOptions.truncating(1)));
+        assertEquals(TokenizerFailure.Code.INCOMPATIBLE_OPTIONS, ((TokenizerFailure) tooShort).code());
+        // A list whose copy disagrees with its size is refused.
+        var shifting = new ArrayList<>(List.of("a", "b")) {
+            @Override public int size() { return 1; }
+        };
+        assertThrows(java.util.ConcurrentModificationException.class, () -> inputs.singles(shifting, options));
+    }
+
+    @Test void repeatedLongTextsAtNarrowWidthsMatchTheirIndividualCalls() throws IOException {
+        ModelInputs inputs = load(template(PAIR)).modelInputs();
+        String longX = words(5000, "x"), longY = words(4999, "y") + " hello";
+        List<String> first = new ArrayList<>(), second = new ArrayList<>();
+        for (int i = 0; i < 64; i++) {
+            first.add(i % 3 == 0 ? "a" : longX);
+            second.add(i % 5 == 0 ? "" : longY);
+        }
+        for (int width : new int[]{3, 4, 5, 8}) {
+            for (var overflow : ModelInputOptions.Overflow.values()) {
+                var options = new ModelInputOptions(width, overflow, false);
+                if (overflow == ModelInputOptions.Overflow.REFUSE) {
+                    var refused = assertThrows(ModelInputBatch.Failure.class, () -> inputs.pairs(first, second, options));
+                    assertEquals(width < 4 ? 0 : 1, refused.row(), "width " + width);
+                    continue;
+                }
+                ModelInputBatch pairs = inputs.pairs(first, second, options), singles = inputs.singles(first, options);
+                for (int r = 0; r < first.size(); r++) {
+                    assertEquals(inputs.pair(first.get(r), second.get(r), options), pairs.row(r), "pair row " + r);
+                    assertEquals(inputs.single(first.get(r), options), singles.row(r), "single row " + r);
+                }
+            }
+        }
+    }
+
+    @Test void lateFailuresNameTheLastRow() throws IOException {
+        ModelInputs inputs = load(template(PAIR)).modelInputs();
+        String longX = words(2000, "x");
+        List<String> texts = new ArrayList<>(java.util.Collections.nCopies(499, longX));
+        texts.add("x\udc00");
+        var malformed = assertThrows(ModelInputBatch.Failure.class, () -> inputs.singles(texts, ModelInputOptions.truncating(8)));
+        assertEquals(499, malformed.row());
+        assertEquals(TokenizerFailure.Code.MALFORMED_INPUT, malformed.code());
+        assertEquals(1, malformed.position());
+        List<String> fits = new ArrayList<>(java.util.Collections.nCopies(499, "a b"));
+        fits.add(words(7, "x"));
+        var refused = assertThrows(ModelInputBatch.Failure.class, () -> inputs.singles(fits, ModelInputOptions.refusing(8)));
+        assertEquals(499, refused.row());
+        assertEquals(TokenizerFailure.Code.LIMIT_EXCEEDED, refused.code());
+        assertTrue(refused.getMessage().contains("9 positions with the template exceed the length 8"), refused.getMessage());
+        List<String> seconds = new ArrayList<>(java.util.Collections.nCopies(499, longX));
+        seconds.add("\ud800");
+        List<String> firsts = new ArrayList<>(texts.subList(0, 499));
+        firsts.add("a");
+        var second = assertThrows(ModelInputBatch.Failure.class,
+                () -> inputs.pairs(firsts, seconds, ModelInputOptions.truncating(8)));
+        assertEquals(499, second.row());
+        assertTrue(second.getMessage().contains("second text"), second.getMessage());
+        // The same instance gives the full result once the failing row is removed.
+        assertEquals(499, inputs.singles(texts.subList(0, 499), ModelInputOptions.truncating(8)).rows());
+    }
+
     @Test void pairsNeedAPairTemplate() throws IOException {
         ModelInputs singleOnly = load(template("null")).modelInputs();
         assertFalse(singleOnly.supportsPairs());

@@ -5,6 +5,7 @@ import static org.dynamisengine.burrtoken.TokenizerFailure.Code.LIMIT_EXCEEDED;
 import static org.dynamisengine.burrtoken.TokenizerFailure.Code.UNSUPPORTED_RULE;
 
 import java.util.Arrays;
+import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Objects;
 
@@ -25,13 +26,24 @@ import java.util.Objects;
  * sequence, or to the second when both have the same length. Pieces are removed from the right, regardless of word
  * boundaries.
  *
- * <p>A batch has one row per input, in order, each equal to the corresponding individual call. Its size is checked
- * first: at most {@link #MAX_BATCH_POSITIONS} positions per array. Every row is then encoded and checked, in order,
- * before any result array is allocated. A failing row fails the whole call with {@link ModelInputBatch.Failure},
- * naming the earliest such row; no partial result is returned. An empty list gives an empty batch.
+ * <p>A batch has one row per input, in order, each equal to the corresponding individual call. Its shape is checked
+ * first, from the lists' sizes alone: for pairs, both lists must have the same size, and a batch may have at most
+ * {@link #MAX_BATCH_POSITIONS} positions per array. A list that fails these checks is never read, iterated or
+ * copied. The lists are then copied to arrays of references, and the batch is prepared in two passes. The first
+ * encodes and checks every row, in order, keeping nothing but the verdict, so a failing row fails the whole call with
+ * {@link ModelInputBatch.Failure}, naming the earliest such row, before any result array exists. The second allocates
+ * the result and encodes each row again to fill it; no partial result is returned. An empty list gives an empty batch.
+ *
+ * <p>Memory: besides the result (three {@code int} arrays of {@code rows * length} values, plus each row's length and
+ * truncation flag), a batch holds one reference per row and input list, and the pieces of one row, or one pair, at a
+ * time. Pieces removed by truncation are never retained across rows. Each text is encoded twice when the batch
+ * succeeds. The pieces of a single text, as {@link Tokenizer#encode(String, EncodeOptions)} produces them, need
+ * memory in proportion to its length, whatever the result length; no text length limit applies, and content is
+ * never cut to fit a memory budget.
  *
  * <p>Instances hold no mutable state and are safe to share between threads. Keep texts and lists unchanged until a
- * call returns.
+ * call returns; a list whose size changes between its size check and its copy is refused with
+ * {@link ConcurrentModificationException}.
  *
  * @since 2.2.0
  */
@@ -94,23 +106,42 @@ public final class ModelInputs {
         return new ModelInput(ids, mask, types, (int) shape, truncatedFlag(shape));
     }
 
-    /** One row per text, each as {@link #single}. */
+    /**
+     * One row per text, each as {@link #single}.
+     *
+     * @throws NullPointerException if {@code texts}, a row or {@code options} is null
+     * @throws IllegalArgumentException with {@link TokenizerFailure.Code#INCOMPATIBLE_OPTIONS} for a length below 2,
+     *         {@link TokenizerFailure.Code#LIMIT_EXCEEDED} for more than {@link #MAX_BATCH_POSITIONS} positions, or a
+     *         {@link ModelInputBatch.Failure} naming the earliest rejected row
+     */
     public ModelInputBatch singles(List<String> texts, ModelInputOptions options) {
         Objects.requireNonNull(texts, "texts");
         check(options, 2);
-        String[] a = rows(texts, "texts");
+        int size = texts.size();
+        limit(size, options.length());
+        String[] a = rows(texts, size, "texts");
         return batch(a, null, options);
     }
 
-    /** One row per index, each as {@link #pair} of {@code first.get(i)} and {@code second.get(i)}; sizes must match. */
+    /**
+     * One row per index, each as {@link #pair} of {@code first.get(i)} and {@code second.get(i)}; sizes must match.
+     *
+     * @throws NullPointerException if a list, a row or {@code options} is null
+     * @throws IllegalArgumentException with {@link TokenizerFailure.Code#UNSUPPORTED_RULE} without a pair template,
+     *         {@link TokenizerFailure.Code#INCOMPATIBLE_OPTIONS} for a length below 3 or lists of different sizes,
+     *         {@link TokenizerFailure.Code#LIMIT_EXCEEDED} for more than {@link #MAX_BATCH_POSITIONS} positions, or a
+     *         {@link ModelInputBatch.Failure} naming the earliest rejected row
+     */
     public ModelInputBatch pairs(List<String> first, List<String> second, ModelInputOptions options) {
         Objects.requireNonNull(first, "first");
         Objects.requireNonNull(second, "second");
         checkPairs();
         check(options, 3);
-        String[] a = rows(first, "first"), b = rows(second, "second");
-        if (a.length != b.length)
-            throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Pair lists differ in size: " + a.length + " and " + b.length);
+        int size = first.size(), other = second.size();
+        if (size != other)
+            throw new InvalidArgument(INCOMPATIBLE_OPTIONS, "Pair lists differ in size: " + size + " and " + other);
+        limit(size, options.length());
+        String[] a = rows(first, size, "first"), b = rows(second, size, "second");
         return batch(a, b, options);
     }
 
@@ -119,41 +150,51 @@ public final class ModelInputs {
             throw new InvalidArgument(UNSUPPORTED_RULE, "post_processor.pair: this tokenizer.json declares no pair template");
     }
 
-    private static String[] rows(List<String> texts, String name) {
+    /** Refuses more than {@link #MAX_BATCH_POSITIONS} positions, from the size alone. */
+    private static void limit(int rows, int width) {
+        long positions = (long) rows * width; // rows < 2^31 and width <= 2^20: no overflow
+        if (positions > MAX_BATCH_POSITIONS)
+            throw new InvalidArgument(LIMIT_EXCEEDED, rows + " rows of " + width + " positions exceed " + MAX_BATCH_POSITIONS);
+    }
+
+    /** The list as an array of references, after its size has been checked. */
+    private static String[] rows(List<String> texts, int size, String name) {
         String[] rows = texts.toArray(String[]::new);
+        if (rows.length != size)
+            throw new ConcurrentModificationException(name + " changed size during the call: " + size + ", then " + rows.length);
         for (int i = 0; i < rows.length; i++) if (rows[i] == null) throw new NullPointerException(name + " row " + i);
         return rows;
     }
 
     private ModelInputBatch batch(String[] a, String[] b, ModelInputOptions options) {
         int width = options.length(), rows = a.length, template = b == null ? 2 : 3;
-        long positions = (long) rows * width;
-        if (positions > MAX_BATCH_POSITIONS)
-            throw new InvalidArgument(LIMIT_EXCEEDED, rows + " rows of " + width + " positions exceed " + MAX_BATCH_POSITIONS);
-        // Encode and check every row, in order, before any result array exists.
-        int[][] first = new int[rows][], second = b == null ? null : new int[rows][];
+        // Validation pass: encode and check every row, in order, keeping only the verdict.
         for (int row = 0; row < rows; row++) {
+            int[] first, second = null;
             try {
-                first[row] = content(a[row], options);
+                first = content(a[row], options);
             } catch (InvalidArgument e) {
                 throw new ModelInputBatch.Failure(row, b == null ? "" : ", first text,", e);
             }
             if (b != null) {
                 try {
-                    second[row] = content(b[row], options);
+                    second = content(b[row], options);
                 } catch (InvalidArgument e) {
                     throw new ModelInputBatch.Failure(row, ", second text,", e);
                 }
             }
-            long pieces = (long) first[row].length + (b == null ? 0 : second[row].length);
+            long pieces = (long) first.length + (second == null ? 0 : second.length);
             if (pieces > width - template && options.overflow() == ModelInputOptions.Overflow.REFUSE)
                 throw new ModelInputBatch.Failure(row, "", overflow(pieces + template, width));
         }
-        int[] ids = new int[(int) positions], mask = new int[(int) positions], types = new int[(int) positions];
+        // Fill pass: allocate the result once, then encode each row again and write it.
+        int positions = rows * width; // at most MAX_BATCH_POSITIONS, checked before the lists were copied
+        int[] ids = new int[positions], mask = new int[positions], types = new int[positions];
         int[] lengths = new int[rows];
         boolean[] truncated = new boolean[rows];
         for (int row = 0; row < rows; row++) {
-            long shape = frame(first[row], b == null ? null : second[row], options, ids, mask, types, row * width);
+            int[] first = content(a[row], options), second = b == null ? null : content(b[row], options);
+            long shape = frame(first, second, options, ids, mask, types, row * width);
             lengths[row] = (int) shape;
             truncated[row] = truncatedFlag(shape);
         }
